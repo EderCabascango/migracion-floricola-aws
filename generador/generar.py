@@ -1,6 +1,6 @@
 """Mision 2: datos SINTETICOS de una floricola, con errores a proposito.
 Uso: pip install openpyxl ; python generar.py"""
-import csv, random, uuid, datetime as dt, pathlib
+import bisect, csv, random, uuid, datetime as dt, pathlib
 from openpyxl import Workbook
 random.seed(42)
 D = dt.date; td = dt.timedelta
@@ -83,26 +83,30 @@ def gusto(p, f):
 # ---------- recepcion, lotes y mermas ----------
 motivos = [fila("motivos_devolucion", id=nid(), empresa_id=EMP, nombre=m, activo=True) for m in ["Botritis","Tallo torcido","Boton abierto","Dano mecanico","Trips"]]
 cultivos = [fila("cultivos", id=nid(), empresa_id=EMP, codigo=f"C{i}", nombre=f"Cultivo Demo {i}", es_propio=i==1, activo=True) for i in range(1,5)]
-f, nrec, cosecha, mermas = INICIO, 0, [], []
+# Las lineas de cosecha se rehacen despues de las ventas, con su propio generador (rng_cosecha).
+# Este bloque recorre el mismo azar global que el generador anterior: asi pedidos y facturas no cambian.
+# Sus lineas se descartan; las cabeceras de recepcion si se conservan.
+rng_cosecha = random.Random(2024)
+ids_c = lambda: str(uuid.UUID(int=rng_cosecha.getrandbits(128), version=4))
+for k in ("recepcion_lineas", "lotes", "recepcion_devoluciones"): T.setdefault(k, [])
+cosecha, mermas = [], []
+f, nrec = INICIO, 0
+dias_cosecha, recepciones_del_dia = [], {}
 while f <= FIN:
     if f.weekday() != 6:
+        dias_cosecha.append(f)
         for _ in range(2):
             nrec += 1; cul = random.choice(cultivos)
             rec = fila("recepciones", id=nid(), empresa_id=EMP, numero=nrec, cultivo_id=cul["id"], fecha=f, estado="cerrada", anulado_en=None, modificado_en=f"{f} 12:00:00")
-            for _ in range(random.randint(2,4)):
-                v = random.choice(var); largo = random.choice((40,50,60,70))
+            recepciones_del_dia.setdefault(f, []).append((rec, cul))
+            for _ in range(random.randint(2,4)):          # azar de la linea anterior, descartada
+                random.choice(var); random.choice((40,50,60,70))
                 tallos = int(random.randint(8,30)*25*factor(f+td(days=4)))
-                lluvia = 1.6 if f.month in (3,4,5) else 1.0      # botritis en epoca lluviosa
+                lluvia = 1.6 if f.month in (3,4,5) else 1.0
                 clima = 1.9 if D(2025,12,10) <= f <= D(2026,1,15) else 1.0
                 rech = int(tallos*min(.2, random.betavariate(2,45)*lluvia*clima))
-                l = fila("recepcion_lineas", id=nid(), empresa_id=EMP, recepcion_id=rec["id"], variedad_id=v["id"], largo_cm=largo,
-                    tallos_totales=tallos, tallos_exportacion=tallos-rech, tallos_nacional=rech)
-                fila("lotes", id=nid(), empresa_id=EMP, codigo=f"L{len(T.get('lotes',[]))+1:06}", recepcion_linea_id=l["id"], variedad_id=v["id"], largo_cm=largo, tallos_iniciales=tallos-rech, fecha_ingreso=f)
-                if rech:
-                    m = random.choice(motivos)
-                    fila("recepcion_devoluciones", id=nid(), empresa_id=EMP, linea_id=l["id"], motivo_id=m["id"], tallos=rech)
-                    mermas.append((f, cul["nombre"], v["nombre"], rech, m["nombre"]))
-                cosecha.append((f, cul["nombre"], v["nombre"], largo, tallos))
+                nid(); nid()
+                if rech: random.choice(motivos); nid()
     f += td(days=1)
 
 # ---------- pedidos y facturas ----------
@@ -136,6 +140,43 @@ while f <= FIN:
         for (vid,largo,q,pr), b in zip(lineas, bases):
             fila("factura_lineas", id=nid(), empresa_id=EMP, factura_id=fac["id"], rubro="flor", variedad_id=vid, largo_cm=largo, cantidad=q, precio_unitario=pr, base=b, iva=0)
     f += td(days=1)
+
+# ---------- cosecha: la finca cosecha lo que vende ----------
+# Cada venta (factura emitida) sale de cosecha de los 7 dias previos, contando el mismo dia.
+# Se asigna cada venta a un dia de cosecha; luego se arman las lineas con un sobrante de 0 a 12 %.
+canonica = lambda vid: igual[vid]["id"] if vid in igual else vid
+nombre_de = {x["id"]: x["nombre"] for x in var}
+factura_de = {x["id"]: x for x in T["facturas"]}
+ventas = {}
+for fl in T["factura_lineas"]:
+    fa = factura_de[fl["factura_id"]]
+    if fa["estado"] == "emitida":
+        k = (canonica(fl["variedad_id"]), fl["largo_cm"], fa["fecha"])
+        ventas[k] = ventas.get(k, 0) + fl["cantidad"]
+asignado = {}
+for v, largo, dia_venta in sorted(ventas, key=lambda k: (k[2], k[0], k[1])):
+    lo = bisect.bisect_left(dias_cosecha, dia_venta - td(days=6))
+    hi = bisect.bisect_right(dias_cosecha, dia_venta)
+    d = rng_cosecha.choice(dias_cosecha[lo:hi])
+    asignado[(v, largo, d)] = asignado.get((v, largo, d), 0) + ventas[(v, largo, dia_venta)]
+for v, largo, d in sorted(asignado, key=lambda k: (k[2], k[0], k[1])):
+    rec, cul = rng_cosecha.choice(recepciones_del_dia[d])
+    exportable = asignado[(v, largo, d)]
+    exportable += round(exportable * rng_cosecha.uniform(0, .12))          # sobrante
+    lluvia = 1.6 if d.month in (3,4,5) else 1.0                             # botritis en epoca lluviosa
+    clima = 1.9 if D(2025,12,10) <= d <= D(2026,1,15) else 1.0
+    tasa = min(.2, rng_cosecha.betavariate(2,45)*lluvia*clima)
+    rech = round(exportable*tasa/(1-tasa))
+    tot = exportable + rech
+    l = fila("recepcion_lineas", id=ids_c(), empresa_id=EMP, recepcion_id=rec["id"], variedad_id=v, largo_cm=largo,
+        tallos_totales=tot, tallos_exportacion=exportable, tallos_nacional=rech)
+    fila("lotes", id=ids_c(), empresa_id=EMP, codigo=f"L{len(T['lotes'])+1:06}", recepcion_linea_id=l["id"], variedad_id=v,
+        largo_cm=largo, tallos_iniciales=exportable, fecha_ingreso=d)
+    if rech:
+        m = rng_cosecha.choice(motivos)
+        fila("recepcion_devoluciones", id=ids_c(), empresa_id=EMP, linea_id=l["id"], motivo_id=m["id"], tallos=rech)
+        mermas.append((d, cul["nombre"], nombre_de[v], rech, m["nombre"]))
+    cosecha.append((d, cul["nombre"], nombre_de[v], largo, tot))
 
 # ---------- base de origen: esquema y carga ----------
 def tipo(col, vals):
