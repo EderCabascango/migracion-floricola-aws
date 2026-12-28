@@ -26,8 +26,8 @@ Una fase empieza cuando la anterior cumple su criterio de salida.
 | Fase | Entrega | Criterio de salida | Estado |
 | --- | --- | --- | --- |
 | 0. Base del proyecto | Repositorio y pruebas | Pruebas en verde en local | Hecha |
-| 1. Ingesta y silver | Bronze y silver en AWS | Las 16 tablas cuadran en AWS y se consultan en Athena | En curso: cumple el criterio (ver docs/reportes/fase1-silver.md); falta aprobación |
-| 2. Gold y métricas | Hechos, dimensiones y diccionario de métricas | Cada pregunta del negocio se responde con una consulta | Pendiente |
+| 1. Ingesta y silver | Bronze y silver en AWS | Las 16 tablas cuadran en AWS y se consultan en Athena | Hecha |
+| 2. Gold y métricas | Hechos, dimensiones y diccionario de métricas | Cada pregunta del negocio se responde con una consulta | En curso: métricas propuestas (docs/metricas.md) |
 | 3. Conciliación y SQL | Origen contra destino y consultas avanzadas | Toda diferencia está explicada | Pendiente |
 | 4. Operación | Horario, reintentos, alertas, MERGE incremental | Un fallo provocado avisa; repetir la corrida no duplica | Pendiente |
 | 5. Reproducible | Infraestructura como código y pruebas automáticas | El entorno se crea y se borra desde el repositorio | Pendiente |
