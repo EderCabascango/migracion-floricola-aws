@@ -1,0 +1,31 @@
+#!/bin/bash
+# Publica en AWS el codigo del repositorio. Uso: bash infra/desplegar.sh silver|bronze|cdc|lambda
+# Desplegar no ejecuta nada; los jobs de Glue cuestan mientras corren.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export AWS_DEFAULT_REGION=us-east-2
+BUCKET=${BUCKET:-fuyu-floricola-lake-wladi}
+ROL=AWSGlueServiceRole-floricola
+
+job() {   # nombre, archivo, argumentos JSON, conexion (opcional)
+  aws s3 cp "glue/$2" "s3://$BUCKET/scripts/$2"
+  local def="{\"Role\":\"$ROL\",\"Command\":{\"Name\":\"glueetl\",\"ScriptLocation\":\"s3://$BUCKET/scripts/$2\",\"PythonVersion\":\"3\"},\"GlueVersion\":\"6.0\",\"WorkerType\":\"G.1X\",\"NumberOfWorkers\":2,\"Timeout\":15,\"MaxRetries\":0,\"DefaultArguments\":$3${4:+,\"Connections\":{\"Connections\":[\"$4\"]\}}}"
+  if aws glue get-job --job-name "$1" >/dev/null 2>&1; then
+    aws glue update-job --job-name "$1" --job-update "$def" >/dev/null
+  else
+    aws glue create-job --name "$1" --cli-input-json "$def" >/dev/null
+  fi
+  echo "job $1 publicado. Para ejecutarlo: aws glue start-job-run --job-name $1"
+}
+
+case "${1:-}" in
+  silver) job bronze-a-silver silver.py "{\"--datalake-formats\":\"iceberg\",\"--base\":\"s3://$BUCKET\"}" ;;
+  bronze) job erp-a-bronze erp_a_bronze.py "{\"--BASE\":\"s3://$BUCKET\",\"--CONEXION\":\"rds-floricola\"}" rds-floricola ;;
+  cdc)    job cdc-a-bronze cdc_a_bronze.py "{\"--BASE\":\"s3://$BUCKET\",\"--CONEXION\":\"rds-floricola\"}" rds-floricola ;;
+  lambda)
+    t=$(mktemp -d); cp lambda/excel_a_csv/lambda_function.py "$t/"
+    pip3 install -q openpyxl -t "$t"; (cd "$t" && zip -qr funcion.zip .)
+    aws lambda update-function-code --function-name excel-a-csv --zip-file "fileb://$t/funcion.zip" >/dev/null
+    echo "lambda excel-a-csv actualizada" ;;
+  *) echo "Uso: bash infra/desplegar.sh silver|bronze|cdc|lambda"; exit 1 ;;
+esac

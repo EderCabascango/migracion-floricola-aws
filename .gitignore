@@ -1,0 +1,7 @@
+salida/
+__pycache__/
+.pytest_cache/
+*.zip
+*.xlsx
+*.csv
+.env
