@@ -12,11 +12,13 @@ Se recalculan en silver cuando se corra la parte B; ese reporte dirá la cifra f
    exportables, pero no consta que se boten. No hay datos de pérdidas posteriores a la recepción.
 3. **Días entre pedido y despacho.** Se muestran los días, sin calificar si es tarde. No existe fecha
    prometida, así que no se mide puntualidad.
-4. **Dos métricas adicionales** (ver 6 y 7). Solo se propone su cálculo; no se construyen en esta fase.
+4. **Dos métricas adicionales** (ver 6 y 7). No se construyen en esta fase. El cálculo de la 6 está aprobado;
+   el de la 7 sigue como propuesta.
 5. **157 facturas anuladas contra 154 pedidos anulados.** Se explica así: 3 facturas se anularon a
    propósito para probar el CDC. Comprobado en `bronze/cdc` (carga del 28 de diciembre de 2026): 4 cambios,
    3 de ellos son `UPDATE` de facturas a `anulada`. Las 3 facturas corresponden a pedidos despachados
    (números 5130, 5131 y 5133). En el origen generado hay 154 anuladas; sumando las 3 da 157.
+6. **Clientes que están bajando: umbral del 20 %.** Se comparan los últimos 12 meses con los 12 anteriores.
 
 ## Métricas
 
@@ -27,7 +29,7 @@ Se recalculan en silver cuando se corra la parte B; ese reporte dirá la cifra f
 | 3 | Venta por cliente y país | Suma de `total` de facturas emitidas; fecha de la factura; cliente ya unificado | `facturas`, `clientes` |
 | 4 | Variedad que más dinero trae | Suma de `base` de las líneas de facturas emitidas, por variedad ya unificada | `factura_lineas`, `facturas` |
 | 5 | Días de despacho | Días entre `fecha_pedido` y `fecha_despacho`, sin pedidos anulados | `pedidos` |
-| 6 | Clientes que están bajando | Propuesta: compra en los últimos 12 meses frente a los 12 anteriores, por cliente unificado. Se marca "bajando" si cae 20 % o más (umbral por aprobar) | `facturas`, `clientes` |
+| 6 | Clientes que están bajando | Compra en los últimos 12 meses frente a los 12 anteriores, por cliente unificado. Se marca "bajando" si cae 20 % o más (umbral aprobado) | `facturas`, `clientes` |
 | 7 | Tallos esperados para San Valentín | Propuesta: promedio de los tallos vendidos en la ventana de San Valentín (de 3 semanas antes al 14 de febrero) de cada temporada, ajustado por la tendencia de crecimiento de cada año. Con solo 3 temporadas (2024, 2025, 2026) el resultado es una estimación | `factura_lineas`, `facturas` |
 
 ## Cifras de control (generador corregido)

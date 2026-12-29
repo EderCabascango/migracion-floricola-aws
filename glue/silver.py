@@ -2,8 +2,10 @@
 
 Argumentos: --base <ruta del lake>   --duplicados marcar|apartar (filas identicas del Excel)
 """
+import re
 import sys
 from functools import reduce
+from pyspark.errors import AnalysisException
 from pyspark.sql import SparkSession, functions as F, Window
 
 def argumento(nombre, por_defecto):
@@ -24,6 +26,7 @@ if ICEBERG:
           .config("spark.sql.catalog.lake.io-impl", "org.apache.iceberg.aws.s3.S3FileIO")
           .config("spark.sql.catalog.lake.warehouse", f"{BASE}/silver/"))
 spark = b.getOrCreate()
+spark.catalog.clearCache()   # si la sesion viene de otra corrida, libera sus tablas en memoria
 if ICEBERG:
     spark.sql(f"create database if not exists lake.{BD}")
 
@@ -68,12 +71,21 @@ CONTRATO = {   # el orden importa: primero los padres
 # ================= 1. Estado actual = ultima foto + cambios del CDC =================
 cambios = spark.read.parquet(f"{BRONZE}/cdc/")
 
+def marca_de(fecha):
+    """Ultimo seq del CDC que ya estaba dentro de la foto. Las fotos antiguas no tienen marca: vale 0 (se aplica todo)."""
+    try:
+        marcas = spark.read.parquet(f"{BRONZE}/erp/_marca/").where(F.col("fecha_carga") == fecha)
+    except AnalysisException:
+        return 0
+    return marcas.first()["seq_desde"] if marcas.count() else 0
+
 def actual(tabla):
     foto = spark.read.parquet(f"{BRONZE}/erp/{tabla}/")
     ultima = foto.agg(F.max("fecha_carga")).first()[0]
     foto = foto.where(F.col("fecha_carga") == ultima).drop("fecha_carga")
     orden = Window.partitionBy("fila_id").orderBy(F.col("seq").desc())
-    ult = cambios.where(F.col("tabla") == tabla).withColumn("n", F.row_number().over(orden)).where("n = 1")
+    posteriores = cambios.where((F.col("tabla") == tabla) & (F.col("seq") > marca_de(ultima)))
+    ult = posteriores.withColumn("n", F.row_number().over(orden)).where("n = 1")
     nuevas = ult.where("operacion <> 'DELETE'").select(F.from_json("datos", foto.schema).alias("d")).select("d.*")
     return foto.join(ult.select(F.col("fila_id").alias("id")), "id", "left_anti").unionByName(nuevas)
 
@@ -156,11 +168,31 @@ EXCEL = {   # tipo: (columna fecha, columnas numericas que deben ser positivas)
     "mermas":  ("fecha", ["tallos"]),
     "precios": ("vigente_desde", ["largo", "precio_por_tallo"]),
 }
+def filas_esperadas(patron):
+    """Filas que deben entrar: elige por nombre la ultima carga de cada archivo y cuenta solo esos archivos.
+    No usa el filtro de abajo a proposito: es el control que lo vigila."""
+    vigentes = {}   # archivo: (fecha de carga, ruta)
+    for (ruta,) in spark.read.format("binaryFile").load(patron).select("path").collect():
+        carga = re.search(r"fecha_carga=(\d{4}-\d{2}-\d{2})/", ruta)
+        archivo = ruta.rsplit("/", 1)[1]
+        vigentes[archivo] = max(vigentes.get(archivo, ("", "")), (carga.group(1) if carga else "", ruta))
+    return spark.read.option("header", True).csv([ruta for _, ruta in vigentes.values()]).count()
+
 for tipo, (col_fecha, numeros) in EXCEL.items():
     t = f"excel_{tipo}"
-    crudo = spark.read.option("header", True).csv(f"{BRONZE}/excel_csv/{tipo}/*/*.csv")
+    patron = f"{BRONZE}/excel_csv/{tipo}/*/*.csv"
+    crudo = spark.read.option("header", True).csv(patron)
     crudo = crudo.toDF(*[c.lower().replace(" ", "_") for c in crudo.columns])
+    # Cada archivo puede llegar en varias cargas (fecha_carga=...): solo vale la mas reciente, completa
+    ruta = F.col("_metadata.file_path")
+    crudo = (crudo.withColumn("_archivo", F.regexp_extract(ruta, r"([^/]+)\.csv$", 1))
+                  .withColumn("_carga", F.regexp_extract(ruta, r"fecha_carga=(\d{4}-\d{2}-\d{2})", 1)))
+    crudo = (crudo.withColumn("_ultima", F.max("_carga").over(Window.partitionBy("_archivo")))
+                  .where("_carga = _ultima").drop("_archivo", "_carga", "_ultima"))
     leidas[t], unificadas[t] = crudo.count(), 0
+    esperadas = filas_esperadas(patron)
+    if leidas[t] != esperadas:
+        raise RuntimeError(f"{t}: entraron {leidas[t]} filas y los archivos vigentes tienen {esperadas}")
     iguales = Window.partitionBy(*crudo.columns).orderBy(F.lit(1))
     num = (crudo.withColumn("_n", F.row_number().over(iguales))
            .withColumn("posible_duplicado", F.count(F.lit(1)).over(Window.partitionBy(*crudo.columns)) > 1)).cache()
