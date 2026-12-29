@@ -6,10 +6,11 @@ cd "$(dirname "$0")/.."
 export AWS_DEFAULT_REGION=us-east-2
 BUCKET=${BUCKET:-fuyu-floricola-lake-wladi}
 ROL=AWSGlueServiceRole-floricola
+ROL_INGESTA=floricola-ingesta-glue   # solo bronze/erp, bronze/cdc y control; sin acceso a silver ni excel
 
-job() {   # nombre, archivo, argumentos JSON, conexion (opcional)
+job() {   # nombre, archivo, argumentos JSON, conexion (opcional), rol (opcional)
   aws s3 cp "glue/$2" "s3://$BUCKET/scripts/$2"
-  local def="{\"Role\":\"$ROL\",\"Command\":{\"Name\":\"glueetl\",\"ScriptLocation\":\"s3://$BUCKET/scripts/$2\",\"PythonVersion\":\"3\"},\"GlueVersion\":\"6.0\",\"WorkerType\":\"G.1X\",\"NumberOfWorkers\":2,\"Timeout\":15,\"MaxRetries\":0,\"DefaultArguments\":$3${4:+,\"Connections\":{\"Connections\":[\"$4\"]\}}}"
+  local def="{\"Role\":\"${5:-$ROL}\",\"Command\":{\"Name\":\"glueetl\",\"ScriptLocation\":\"s3://$BUCKET/scripts/$2\",\"PythonVersion\":\"3\"},\"GlueVersion\":\"6.0\",\"WorkerType\":\"G.1X\",\"NumberOfWorkers\":2,\"Timeout\":15,\"MaxRetries\":0,\"DefaultArguments\":$3${4:+,\"Connections\":{\"Connections\":[\"$4\"]\}}}"
   if aws glue get-job --job-name "$1" >/dev/null 2>&1; then
     aws glue update-job --job-name "$1" --job-update "$def" >/dev/null
   else
@@ -20,8 +21,8 @@ job() {   # nombre, archivo, argumentos JSON, conexion (opcional)
 
 case "${1:-}" in
   silver) job bronze-a-silver silver.py "{\"--datalake-formats\":\"iceberg\",\"--base\":\"s3://$BUCKET\"}" ;;
-  bronze) job erp-a-bronze erp_a_bronze.py "{\"--BASE\":\"s3://$BUCKET\",\"--CONEXION\":\"rds-floricola\"}" rds-floricola ;;
-  cdc)    job cdc-a-bronze cdc_a_bronze.py "{\"--BASE\":\"s3://$BUCKET\",\"--CONEXION\":\"rds-floricola\"}" rds-floricola ;;
+  bronze) job erp-a-bronze erp_a_bronze.py "{\"--BASE\":\"s3://$BUCKET\",\"--CONEXION\":\"rds-floricola\"}" rds-floricola "$ROL_INGESTA" ;;
+  cdc)    job cdc-a-bronze cdc_a_bronze.py "{\"--BASE\":\"s3://$BUCKET\",\"--CONEXION\":\"rds-floricola\"}" rds-floricola "$ROL_INGESTA" ;;
   lambda)
     t=$(mktemp -d); cp lambda/excel_a_csv/lambda_function.py "$t/"
     pip3 install -q openpyxl -t "$t"; (cd "$t" && zip -qr funcion.zip .)

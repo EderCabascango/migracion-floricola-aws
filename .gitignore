@@ -5,3 +5,6 @@ __pycache__/
 *.xlsx
 *.csv
 .env
+
+# JDK 17 portable del proyecto (no se versiona)
+herramientas/
