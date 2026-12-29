@@ -1,7 +1,9 @@
 """bronze -> silver: estado actual, unificacion, contrato de datos, cuarentena y control de calidad.
 
 Argumentos: --base <ruta del lake>   --duplicados marcar|apartar (filas identicas del Excel)
+            --config <ruta de negocio.json> (por defecto, la del lake)
 """
+import json
 import re
 import sys
 from functools import reduce
@@ -14,6 +16,7 @@ def argumento(nombre, por_defecto):
 BASE = argumento("--base", "s3://fuyu-floricola-lake-wladi")
 # Dos filas identicas pueden ser una doble digitacion o dos entregas reales: por defecto no se borra nada
 DUPLICADOS = argumento("--duplicados", "marcar")
+RUTA_CONFIG = argumento("--config", f"{BASE}/config/negocio.json")
 BD = "floricola_silver"
 ICEBERG = BASE.startswith("s3://")
 BRONZE = f"{BASE}/bronze"
@@ -30,6 +33,8 @@ spark.catalog.clearCache()   # si la sesion viene de otra corrida, libera sus ta
 if ICEBERG:
     spark.sql(f"create database if not exists lake.{BD}")
 
+NEGOCIO = json.loads(spark.read.text(RUTA_CONFIG, wholetext=True).first()[0])   # reglas de negocio
+
 def escribir(df, nombre):
     if ICEBERG:
         df.writeTo(f"lake.{BD}.{nombre}").using("iceberg").createOrReplace()
@@ -42,7 +47,7 @@ ENTRE_FECHAS = "{c} between date'2023-12-01' and current_date()"
 # tabla: (obligatorias, {columna: tabla_padre}, {nombre_de_regla: condicion que debe ser cierta})
 CONTRATO = {   # el orden importa: primero los padres
     "variedades": (["nombre"], {}, {}),
-    "clientes":   (["nombre", "pais"], {}, {}),
+    "clientes":   (["nombre"], {}, {}),   # el pais no se exige: el desconocido queda "Por revisar"
     "cultivos":   (["nombre"], {}, {}),
     "motivos_devolucion": (["nombre"], {}, {}),
     "productos":  (["variedad_id"], {"variedad_id": "variedades"}, {"largo_valido": "largo_cm between 30 and 100"}),
@@ -101,14 +106,29 @@ def apartar(tabla, df, motivo):
 # ================= 2. Unificar duplicados =================
 limpio = lambda c: F.upper(F.trim(F.regexp_replace(c, r"\s+", " ")))
 
+# Paises: se comparan sin tildes, mayusculas ni espacios sobrantes y se muestran con su nombre oficial.
+# Uno desconocido (o vacio) no aparta al cliente, porque arrastraria sus facturas: queda "Por revisar" y se avisa.
+def clave_pais(c):
+    sin_marcas = F.regexp_replace(F.regexp_replace(c, r"\p{Mn}", ""), r"[\s\p{Z}]+", " ")
+    return F.translate(F.upper(F.trim(sin_marcas)), "ÁÀÂÄÃÉÈÊËÍÌÎÏÓÒÔÖÕÚÙÛÜÑÇ", "AAAAAEEEEIIIIOOOOOUUUUNC")
+
+paises = (spark.createDataFrame([(p,) for p in NEGOCIO["paises"]], "pais_oficial string")
+          .withColumn("clave_pais", clave_pais(F.col("pais_oficial"))).cache())
+if paises.select("clave_pais").distinct().count() != len(NEGOCIO["paises"]):
+    raise RuntimeError("La lista de paises tiene nombres repetidos")
+datos["clientes"] = (datos["clientes"].withColumnRenamed("pais", "pais_original")
+                     .withColumn("clave_pais", clave_pais(F.col("pais_original")))
+                     .join(F.broadcast(paises), "clave_pais", "left")
+                     .withColumn("pais", F.coalesce("pais_oficial", F.lit(NEGOCIO["pais_desconocido"]))))
+
 # Regla 1: mismo ID fiscal = mismo cliente; gana el que tiene mas facturas
 uso = datos["facturas"].groupBy(F.col("cliente_id").alias("id")).count()
 grupo = Window.partitionBy("clave").orderBy(F.col("count").desc(), "id")
 marcados = (datos["clientes"].join(uso, "id", "left").fillna(0, ["count"])
-            .withColumn("clave", F.coalesce("id_fiscal", F.concat_ws("|", limpio("nombre"), "pais")))
+            .withColumn("clave", F.coalesce("id_fiscal", F.concat_ws("|", limpio("nombre"), "clave_pais")))
             .withColumn("principal", F.first("id").over(grupo)))
 mapa_clientes = marcados.select(F.col("id").alias("original"), "principal").cache()
-datos["clientes"] = (marcados.where("id = principal").drop("count", "clave", "principal")
+datos["clientes"] = (marcados.where("id = principal").drop("count", "clave", "principal", "clave_pais", "pais_oficial")
                      .withColumn("nombre", F.trim(F.regexp_replace("nombre", r"\s+", " "))))
 
 # Regla 3: variedades por similitud contra las oficiales (las que tienen productos)
@@ -223,6 +243,14 @@ escribir(mapa_variedades.where("original <> principal"), "mapa_variedades")
 cuarentena = reduce(lambda a, x: a.unionByName(x), rechazos).withColumn("_procesado_en", F.current_timestamp()).cache()
 escribir(cuarentena, "cuarentena")
 malas = {r["tabla"]: r["count"] for r in cuarentena.groupBy("tabla").count().collect()}
+
+sin_pais = validas["clientes"].where(F.col("pais") == NEGOCIO["pais_desconocido"])
+avisos = sin_pais.agg(F.lit("clientes_con_pais_por_revisar").alias("aviso"), F.count(F.lit(1)).alias("cantidad"),
+                      F.concat_ws(", ", F.sort_array(F.collect_set(F.coalesce("pais_original", F.lit("(vacio)"))))).alias("detalle"))
+escribir(avisos.withColumn("_procesado_en", F.current_timestamp()), "avisos")
+aviso = avisos.first()
+if aviso["cantidad"]:
+    print(f"AVISO: {aviso['cantidad']} clientes con pais por revisar: {aviso['detalle']}")
 
 informe = []
 for t, df in validas.items():

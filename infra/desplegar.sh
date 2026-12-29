@@ -1,5 +1,5 @@
 #!/bin/bash
-# Publica en AWS el codigo del repositorio. Uso: bash infra/desplegar.sh silver|bronze|cdc|lambda
+# Publica en AWS el codigo del repositorio. Uso: bash infra/desplegar.sh silver|gold|bronze|cdc|lambda
 # Desplegar no ejecuta nada; los jobs de Glue cuestan mientras corren.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -7,6 +7,7 @@ export AWS_DEFAULT_REGION=us-east-2
 BUCKET=${BUCKET:-fuyu-floricola-lake-wladi}
 ROL=AWSGlueServiceRole-floricola
 ROL_INGESTA=floricola-ingesta-glue   # solo bronze/erp, bronze/cdc y control; sin acceso a silver ni excel
+ROL_GOLD=floricola-gold-glue         # lee silver y configuracion, solo escribe en gold (infra/politica-gold.json)
 
 job() {   # nombre, archivo, argumentos JSON, conexion (opcional), rol (opcional)
   aws s3 cp "glue/$2" "s3://$BUCKET/scripts/$2"
@@ -19,8 +20,16 @@ job() {   # nombre, archivo, argumentos JSON, conexion (opcional), rol (opcional
   echo "job $1 publicado. Para ejecutarlo: aws glue start-job-run --job-name $1"
 }
 
+configuracion() {   # reglas de negocio que leen silver y gold
+  aws s3 cp config/negocio.json "s3://$BUCKET/config/negocio.json"
+}
+
 case "${1:-}" in
-  silver) job bronze-a-silver silver.py "{\"--datalake-formats\":\"iceberg\",\"--base\":\"s3://$BUCKET\"}" ;;
+  silver) configuracion
+          job bronze-a-silver silver.py "{\"--datalake-formats\":\"iceberg\",\"--base\":\"s3://$BUCKET\"}" ;;
+  gold)   configuracion
+          aws s3 cp sql/gold "s3://$BUCKET/scripts/gold" --recursive --exclude "*" --include "*.sql"
+          job silver-a-gold gold.py "{\"--datalake-formats\":\"iceberg\",\"--base\":\"s3://$BUCKET\"}" "" "$ROL_GOLD" ;;
   bronze) job erp-a-bronze erp_a_bronze.py "{\"--BASE\":\"s3://$BUCKET\",\"--CONEXION\":\"rds-floricola\"}" rds-floricola "$ROL_INGESTA" ;;
   cdc)    job cdc-a-bronze cdc_a_bronze.py "{\"--BASE\":\"s3://$BUCKET\",\"--CONEXION\":\"rds-floricola\"}" rds-floricola "$ROL_INGESTA" ;;
   lambda)
@@ -28,5 +37,5 @@ case "${1:-}" in
     pip3 install -q openpyxl -t "$t"; (cd "$t" && zip -qr funcion.zip .)
     aws lambda update-function-code --function-name excel-a-csv --zip-file "fileb://$t/funcion.zip" >/dev/null
     echo "lambda excel-a-csv actualizada" ;;
-  *) echo "Uso: bash infra/desplegar.sh silver|bronze|cdc|lambda"; exit 1 ;;
+  *) echo "Uso: bash infra/desplegar.sh silver|gold|bronze|cdc|lambda"; exit 1 ;;
 esac

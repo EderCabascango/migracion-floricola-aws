@@ -13,11 +13,12 @@ Simulación con datos sintéticos. No es un sistema en producción.
 | Carpeta | Contenido |
 | --- | --- |
 | generador/ | Datos sintéticos con errores a propósito |
-| sql/ | Esquema de origen, triggers de CDC y recarga de las tablas de cosecha |
+| config/ | Reglas de negocio: países, San Valentín y umbrales de clientes |
+| sql/ | Esquema de origen, triggers de CDC, recarga de cosecha, transformaciones de gold (`gold/`) y consultas del gerente (`consultas/`) |
 | lambda/ | Excel a CSV, con validación de columnas |
-| glue/ | Carga completa, CDC y silver |
+| glue/ | Carga completa, CDC, silver y gold |
 | infra/ | Despliegue del código en AWS |
-| tests/ | Pruebas del generador, la Lambda, la ingesta, silver, la recarga y los permisos |
+| tests/ | Pruebas del generador, la Lambda, la ingesta, silver, gold, la recarga, el despliegue y los permisos |
 | Dockerfile | Entorno oficial de pruebas: Linux, Java 17 y PySpark |
 
 ## Pruebas
@@ -35,7 +36,7 @@ Una fase empieza cuando la anterior cumple su criterio de salida.
 | --- | --- | --- | --- |
 | 0. Base del proyecto | Repositorio y pruebas | Pruebas en verde en local | Hecha |
 | 1. Ingesta y silver | Bronze y silver en AWS | Las 16 tablas cuadran en AWS y se consultan en Athena | Hecha |
-| 2. Gold y métricas | Hechos, dimensiones y diccionario de métricas | Cada pregunta del negocio se responde con una consulta | En curso: métricas aprobadas salvo la 7 (docs/metricas.md); datos corregidos y recargados en AWS (docs/reportes/fase2-datos-aws.md); falta gold |
+| 2. Gold y métricas | Hechos, dimensiones y diccionario de métricas | Cada pregunta del negocio se responde con una consulta | En curso: métricas aprobadas (docs/metricas.md); gold hecho y probado en local (docs/reportes/fase2-gold.md); falta desplegarlo en AWS |
 | 3. Conciliación y SQL | Origen contra destino y consultas avanzadas | Toda diferencia está explicada | Pendiente |
 | 4. Operación | Horario, reintentos, alertas, MERGE incremental | Un fallo provocado avisa; repetir la corrida no duplica | Pendiente |
 | 5. Reproducible | Infraestructura como código y pruebas automáticas | El entorno se crea y se borra desde el repositorio | Pendiente |
@@ -46,7 +47,8 @@ Una fase empieza cuando la anterior cumple su criterio de salida.
 
 - `glue/cdc_a_bronze.py`: en AWS corrió con 0 cambios nuevos. Falta una corrida con cambios reales y el código actual.
 - `glue/silver.py`: la cuarentena con filas malas y `--duplicados apartar` solo están probados en Docker.
-- `infra/desplegar.sh`: probado con `silver`, `bronze` y `cdc`; falta `lambda`. Los permisos de los roles se aplican
+- `glue/gold.py` y la regla de países de silver: solo en Docker, con Parquet. Faltan Iceberg, el rol y Athena.
+- `infra/desplegar.sh`: probado en AWS con `silver`, `bronze` y `cdc`; `gold` solo con un `aws` simulado; falta `lambda`. Los permisos de los roles se aplican
   aparte (`infra/politica-*.json`). No crea la base, el bucket, los roles ni la Lambda.
 
 ## Deudas conocidas

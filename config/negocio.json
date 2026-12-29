@@ -1,0 +1,6 @@
+{
+  "paises": ["Canadá", "España", "Estados Unidos", "Kazajistán", "Países Bajos", "Rusia"],
+  "pais_desconocido": "Por revisar",
+  "san_valentin": {"inicio": "01-14", "fin": "02-14"},
+  "clientes": {"meses": 12, "umbral_baja": 0.20, "umbral_sube": 0.20}
+}

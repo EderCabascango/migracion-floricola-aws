@@ -1,4 +1,4 @@
-"""El rol de silver lee el codigo y bronze, y solo escribe en silver."""
+"""El rol de silver lee el codigo, la configuracion y bronze, y solo escribe en silver."""
 import json
 import pathlib
 
@@ -16,8 +16,8 @@ def recursos(accion):
     return salida
 
 
-def test_lee_codigo_bronze_y_silver():
-    assert recursos("s3:GetObject") == {"scripts/*", "bronze/*", "silver/*"}
+def test_lee_codigo_configuracion_bronze_y_silver():
+    assert recursos("s3:GetObject") == {"scripts/*", "config/*", "bronze/*", "silver/*"}
 
 
 def test_solo_escribe_y_borra_en_silver():

@@ -1,0 +1,81 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "LeerCodigoConfiguracionYSilver",
+      "Effect": "Allow",
+      "Action": "s3:GetObject",
+      "Resource": [
+        "arn:aws:s3:::fuyu-floricola-lake-wladi/scripts/*",
+        "arn:aws:s3:::fuyu-floricola-lake-wladi/config/*",
+        "arn:aws:s3:::fuyu-floricola-lake-wladi/silver/*",
+        "arn:aws:s3:::fuyu-floricola-lake-wladi/gold/*"
+      ]
+    },
+    {
+      "Sid": "EscribirSoloEnGold",
+      "Effect": "Allow",
+      "Action": [
+        "s3:PutObject",
+        "s3:DeleteObject"
+      ],
+      "Resource": "arn:aws:s3:::fuyu-floricola-lake-wladi/gold/*"
+    },
+    {
+      "Sid": "ListarSoloLoQueLee",
+      "Effect": "Allow",
+      "Action": "s3:ListBucket",
+      "Resource": "arn:aws:s3:::fuyu-floricola-lake-wladi",
+      "Condition": {
+        "StringLike": {
+          "s3:prefix": [
+            "scripts/*",
+            "config/*",
+            "silver/*",
+            "gold/*"
+          ]
+        }
+      }
+    },
+    {
+      "Sid": "CatalogoLeerSilverYGold",
+      "Effect": "Allow",
+      "Action": [
+        "glue:GetDatabase",
+        "glue:GetTable",
+        "glue:GetTables"
+      ],
+      "Resource": [
+        "arn:aws:glue:us-east-2:*:catalog",
+        "arn:aws:glue:us-east-2:*:database/floricola_silver",
+        "arn:aws:glue:us-east-2:*:table/floricola_silver/*",
+        "arn:aws:glue:us-east-2:*:database/floricola_gold",
+        "arn:aws:glue:us-east-2:*:table/floricola_gold/*"
+      ]
+    },
+    {
+      "Sid": "CatalogoEscribirSoloGold",
+      "Effect": "Allow",
+      "Action": [
+        "glue:CreateDatabase",
+        "glue:CreateTable",
+        "glue:UpdateTable"
+      ],
+      "Resource": [
+        "arn:aws:glue:us-east-2:*:catalog",
+        "arn:aws:glue:us-east-2:*:database/floricola_gold",
+        "arn:aws:glue:us-east-2:*:table/floricola_gold/*"
+      ]
+    },
+    {
+      "Sid": "RegistrosDelJob",
+      "Effect": "Allow",
+      "Action": [
+        "logs:CreateLogGroup",
+        "logs:CreateLogStream",
+        "logs:PutLogEvents"
+      ],
+      "Resource": "arn:aws:logs:us-east-2:*:log-group:/aws-glue/*"
+    }
+  ]
+}
