@@ -46,7 +46,7 @@ Cierra la comprobación pendiente de la fase 2. Se comprobó de tres formas:
     factura_lineas 12695
     cambios 30515
 
-Ocupa 7.5 MB en `auditoria/origen/`. **No se borró:** se borra después de la auditoría, con el visto bueno de Wladimir.
+Ocupaba 7.5 MB en `auditoria/origen/`. **Se borró el mismo día, tras la auditoría** (sección 8).
 
 ## 4. El informe en Athena
 
@@ -104,7 +104,7 @@ Glue: $0.07, a $0.44 por DPU-hora. La base estuvo encendida unos 11 minutos: men
 | `floricola-db` | `stopped`. **AWS la vuelve a encender sola el 6 de enero de 2027 a las 12:44.** Hay que apagarla otra vez ese día |
 | Puertos | No se abrió ninguno. El grupo de seguridad solo permite tráfico entre sus propios miembros |
 | Jobs `origen-a-auditoria` y `conciliacion` | Publicados, sin horario. No cuestan mientras no corran |
-| `auditoria/` | 7.6 MB: la copia del origen y las tablas del informe |
+| `auditoria/` | 0.1 MB: solo las tablas del informe, `resumen` y `detalle` |
 
 Para apagar la base cuando se encienda sola:
 
@@ -116,7 +116,6 @@ Apagada no cobra por horas de uso, pero su disco de 20 GB sí consume créditos.
 
 - **Los errores a propósito, en AWS.** Solo se provocaron en las pruebas de GitHub. En AWS se vio la corrida limpia, no un fallo.
 - **Correr dos veces la conciliación en AWS.** Cada job corrió una sola vez.
-- **El borrado de `auditoria/origen/`.** Queda para después de la auditoría.
 - **Que el rol no pueda hacer más de lo previsto.** Se comparó la política con la del repositorio; no se intentó, por ejemplo, escribir en silver con ese rol.
 - **Quién más de la cuenta puede leer la copia.** No se revisaron los accesos de otros usuarios y roles al bucket.
 - **Un cambio confirmado tarde en el CDC, en AWS.** La conciliación lo detecta en las pruebas; el CDC sigue sin corregirlo.
@@ -124,3 +123,30 @@ Apagada no cobra por horas de uso, pero su disco de 20 GB sí consume créditos.
 - **La factura.** El costo es una estimación.
 
 Siguen pendientes de la fase 3 las consultas SQL avanzadas.
+
+## 8. Borrado de la copia del origen
+
+Aprobado por Wladimir después de auditar `28c7114`. Se borró solo `s3://fuyu-floricola-lake-wladi/auditoria/origen/`, el 30 de
+diciembre de 2026 a las 14:48. Antes se listó el contenido: 14 archivos, 7 492 571 bytes, uno por tabla.
+
+| Tabla | Bytes | Tabla | Bytes |
+| --- | --- | --- | --- |
+| cambios | 3 867 952 | pedidos | 244 386 |
+| factura_lineas | 797 674 | recepciones | 91 453 |
+| pedido_lineas | 735 132 | clientes | 6 351 |
+| lotes | 547 989 | productos | 5 503 |
+| recepcion_devoluciones | 496 127 | cultivos | 2 958 |
+| recepcion_lineas | 371 293 | variedades | 2 652 |
+| facturas | 320 690 | motivos_devolucion | 2 411 |
+
+| Comprobación | Resultado |
+| --- | --- |
+| Archivos en `auditoria/origen/` | 0 |
+| Resto del bucket, sin contar `athena/` | Los mismos 394 archivos, con el mismo tamaño y contenido (ETag) |
+| `floricola_auditoria.resumen` en Athena | 192 medidas, 15 con diferencia, 0 sin explicar |
+| `floricola_auditoria.detalle` en Athena | 2204 filas, todas con motivo, 0 sin explicar. Igual antes y después |
+| Base | Sigue en `stopped` |
+
+- El primer intento no borró nada: `aws s3 rm` rechazó una opción mal escrita. El segundo borró los 14 archivos.
+- El bucket no guarda versiones: el borrado no se puede deshacer. La copia se puede generar otra vez con `origen-a-auditoria`.
+- **Para repetir la conciliación hay que encender la base** y correr antes ese job.
