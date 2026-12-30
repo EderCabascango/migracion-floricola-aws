@@ -3,7 +3,8 @@
 Fecha: 30 de diciembre de 2026. Región us-east-2. Datos sintéticos. **Todo corrió en Docker, en la PC y en GitHub; no se tocó AWS.**
 
 **Resultado:** la corrida limpia compara 192 medidas y no deja ninguna diferencia sin explicar. Los errores puestos a propósito se
-detectan todos. El job de AWS, su rol y el orden de ejecución están escritos y esperan auditoría.
+detectan todos. El plan de AWS se auditó y se ejecutó el mismo día: el resultado está en
+[fase3-conciliacion-aws.md](fase3-conciliacion-aws.md). Este reporte queda como estaba al auditarse.
 
 ## 1. Qué hace
 
@@ -138,7 +139,7 @@ Los seis grupos muestran `pyspark 4.1.1` e `iceberg-spark-runtime-4.1_2.13-1.11.
 
 En la PC, Docker se colgó al correr dos grupos a la vez junto con otros contenedores. Desde ahora la suite completa corre en GitHub.
 
-## 6. Plan para AWS (sin ejecutar)
+## 6. Plan para AWS
 
 ### Rol `floricola-conciliacion-glue`
 

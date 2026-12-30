@@ -88,11 +88,12 @@ Glue: $0.14, a $0.44 por DPU-hora. La base estuvo encendida 34 minutos: cerca de
 **Total estimado: unos $0.15**, con tope de $1. No se revisó la factura.
 
 **Encendido ahora:** nada que cobre por hora de uso. La base está apagada (se sigue pagando su disco) y **AWS la enciende sola el
-5 de enero de 2027 a las 22:06, hora local**. Para apagarla: `aws rds stop-db-instance --db-instance-identifier floricola-db`.
+5 de enero de 2027 a las 22:06, hora local** (dato de ese día; la fecha vigente está en el [reporte de la fase 3](fase3-conciliacion-aws.md)). Para apagarla: `aws rds stop-db-instance --db-instance-identifier floricola-db`.
 
 ## 5. Lo que no se probó
 
-- **Segunda corrida del CDC (debe cargar 0).** Se intentó 4 segundos después de la primera y Glue la rechazó porque todavía no
+- ~~Segunda corrida del CDC (debe cargar 0).~~ **Cerrada el 30 de diciembre de 2026: cargó 0 cambios** ([reporte](fase3-conciliacion-aws.md)).
+  Ese día no se pudo: se intentó 4 segundos después de la primera y Glue la rechazó porque todavía no
   la había liberado (`ConcurrentRunsExceededException`). No contó como corrida ni cambió datos. La base ya se estaba apagando;
   repetirla exige encenderla otra vez. Wladimir decidió hacerla al inicio de la fase 3.
 - Volver atrás los precios en AWS: solo en el ensayo local.
