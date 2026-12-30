@@ -1,0 +1,38 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "CorrerSoloEstosJobs",
+      "Effect": "Allow",
+      "Action": [
+        "glue:StartJobRun",
+        "glue:GetJobRun",
+        "glue:GetJobRuns",
+        "glue:BatchStopJobRun"
+      ],
+      "Resource": [
+        "arn:aws:glue:us-east-2:*:job/cdc-a-bronze",
+        "arn:aws:glue:us-east-2:*:job/origen-a-auditoria",
+        "arn:aws:glue:us-east-2:*:job/bronze-a-silver",
+        "arn:aws:glue:us-east-2:*:job/silver-a-gold",
+        "arn:aws:glue:us-east-2:*:job/conciliacion"
+      ]
+    },
+    {
+      "Sid": "EncenderYApagarSoloEstaBase",
+      "Effect": "Allow",
+      "Action": [
+        "rds:DescribeDBInstances",
+        "rds:StartDBInstance",
+        "rds:StopDBInstance"
+      ],
+      "Resource": "arn:aws:rds:us-east-2:*:db:floricola-db"
+    },
+    {
+      "Sid": "LlamarSoloALaFuncionDeOperacion",
+      "Effect": "Allow",
+      "Action": "lambda:InvokeFunction",
+      "Resource": "arn:aws:lambda:us-east-2:*:function:floricola-operacion"
+    }
+  ]
+}

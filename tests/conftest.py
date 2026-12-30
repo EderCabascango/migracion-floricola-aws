@@ -61,8 +61,9 @@ def lake_original(tmp_path_factory, spark):
         filas_excel[tipo][archivo.stem] = len(filas) - 1      # sin la cabecera
         escribir_csv(base / "bronze/excel_csv" / tipo / CARGA_1 / f"{archivo.stem}.csv", filas)
     shutil.copytree(RAIZ / "config", base / "config")
-    # una fila mala a proposito: debe terminar en cuarentena, no en silver
+    # una fila mala a proposito: debe terminar en cuarentena, no en silver. Con 9 buenas: es justo el limite de 10 %
     escribir_csv(base / "bronze/excel_csv/cosecha" / CARGA_1 / "mala.csv",
-                 [CABECERA_COSECHA, ["ayer", "Cultivo Demo 1", "Freedom", "50", "-5"]])
-    filas_excel["cosecha"]["mala"] = 1
+                 [CABECERA_COSECHA, ["ayer", "Cultivo Demo 1", "Freedom", "50", "-5"],
+                  *[["2024-03-01", "Archivo de prueba", "Freedom", 50, 100 + n] for n in range(9)]])
+    filas_excel["cosecha"]["mala"] = 10
     return spark, base, dict(filas_excel)

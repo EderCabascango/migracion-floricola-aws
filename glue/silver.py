@@ -6,6 +6,7 @@ Argumentos: --base <ruta del lake>   --duplicados marcar|apartar (filas identica
 import json
 import re
 import sys
+from decimal import Decimal
 from functools import reduce
 from pyspark.errors import AnalysisException
 from pyspark.sql import SparkSession, functions as F, Window
@@ -38,6 +39,9 @@ if ICEBERG:
     spark.sql(f"create database if not exists lake.{BD}")
 
 NEGOCIO = json.loads(spark.read.text(RUTA_CONFIG, wholetext=True).first()[0])   # reglas de negocio
+LIMITE = Decimal(str(NEGOCIO["cuarentena"]["limite"]))   # parte de las filas que puede ir a cuarentena; Decimal: 10 % exacto
+if not 0 <= LIMITE < 1:
+    raise RuntimeError("Limite de cuarentena: debe ser un numero entre 0 y 1")
 
 def escribir(df, nombre):
     if ICEBERG:
@@ -100,6 +104,12 @@ def actual(tabla):
 
 datos = {t: actual(t).cache() for t in CONTRATO}
 leidas = {t: df.count() for t, df in datos.items()}
+def exigir_filas(vacias):
+    """Con 0 filas no hay porcentaje que calcular. Algo vacio no es algo bueno: publicarlo borraria lo que habia."""
+    if vacias:
+        raise RuntimeError(f"Llego sin filas: {vacias}")
+
+exigir_filas([t for t, n in leidas.items() if n == 0])
 unificadas = {t: 0 for t in CONTRATO}
 rechazos = []   # (tabla, motivo, fila original en JSON)
 
@@ -193,15 +203,19 @@ EXCEL = {   # tipo: (columna fecha, columnas numericas que deben ser positivas)
     "precios": ("vigente_desde", ["largo", "precio_por_tallo"]),
 }
 def filas_esperadas(patron):
-    """Filas que deben entrar: elige por nombre la ultima carga de cada archivo y cuenta solo esos archivos.
+    """Filas que deben entrar y archivos vigentes sin ninguna: elige por nombre la ultima carga de cada archivo y cuenta solo esos archivos.
     No usa el filtro de abajo a proposito: es el control que lo vigila."""
-    vigentes = {}   # archivo: (fecha de carga, ruta)
-    for (ruta,) in spark.read.format("binaryFile").load(patron).select("path").collect():
+    vigentes = {}   # archivo: (fecha de carga, ruta, la misma ruta como la muestra _metadata)
+    for ruta, visible in spark.read.format("binaryFile").load(patron).select("path", "_metadata.file_path").collect():
         carga = re.search(r"fecha_carga=(\d{4}-\d{2}-\d{2})/", ruta)
         archivo = ruta.rsplit("/", 1)[1]
-        vigentes[archivo] = max(vigentes.get(archivo, ("", "")), (carga.group(1) if carga else "", ruta))
-    return spark.read.option("header", True).csv([ruta for _, ruta in vigentes.values()]).count()
+        vigentes[archivo] = max(vigentes.get(archivo, ("", "")), (carga.group(1) if carga else "", ruta, visible))
+    filas = (spark.read.option("header", True).csv([ruta for _, ruta, _v in vigentes.values()])
+             .groupBy(F.col("_metadata.file_path").alias("f")).count().collect())
+    con_filas = {r["f"] for r in filas}
+    return sum(r["count"] for r in filas), [a for a, (_, _r, visible) in vigentes.items() if visible not in con_filas]
 
+por_archivo = {}   # tabla/archivo: (filas leidas, filas en cuarentena)
 for tipo, (col_fecha, numeros) in EXCEL.items():
     t = f"excel_{tipo}"
     patron = f"{BRONZE}/excel_csv/{tipo}/*/*.csv"
@@ -212,16 +226,18 @@ for tipo, (col_fecha, numeros) in EXCEL.items():
     crudo = (crudo.withColumn("_archivo", F.regexp_extract(ruta, r"([^/]+)\.csv$", 1))
                   .withColumn("_carga", F.regexp_extract(ruta, r"fecha_carga=(\d{4}-\d{2}-\d{2})", 1)))
     crudo = (crudo.withColumn("_ultima", F.max("_carga").over(Window.partitionBy("_archivo")))
-                  .where("_carga = _ultima").drop("_archivo", "_carga", "_ultima"))
+                  .where("_carga = _ultima").drop("_carga", "_ultima"))
     leidas[t], unificadas[t] = crudo.count(), 0
-    esperadas = filas_esperadas(patron)
+    esperadas, vacios = filas_esperadas(patron)
+    exigir_filas([f"{t}/{a}" for a in vacios])
     if leidas[t] != esperadas:
         raise RuntimeError(f"{t}: entraron {leidas[t]} filas y los archivos vigentes tienen {esperadas}")
-    iguales = Window.partitionBy(*crudo.columns).orderBy(F.lit(1))
+    columnas = [c for c in crudo.columns if c != "_archivo"]      # el archivo no cuenta para saber si dos filas son identicas
+    iguales = Window.partitionBy(*columnas).orderBy(F.lit(1))
     num = (crudo.withColumn("_n", F.row_number().over(iguales))
-           .withColumn("posible_duplicado", F.count(F.lit(1)).over(Window.partitionBy(*crudo.columns)) > 1)).cache()
+           .withColumn("posible_duplicado", F.count(F.lit(1)).over(Window.partitionBy(*columnas)) > 1)).cache()
     if DUPLICADOS == "apartar":
-        apartar(t, num.where("_n > 1").drop("_n", "posible_duplicado"), F.lit("duplicado_exacto"))
+        apartar(t, num.where("_n > 1").drop("_n", "posible_duplicado", "_archivo"), F.lit("duplicado_exacto"))
         num = num.where("_n = 1")
     df = num.drop("_n").withColumnRenamed("variedad", "escrito")
     df = df.join(parecido(df.select("escrito").distinct()), "escrito", "left")
@@ -231,22 +247,45 @@ for tipo, (col_fecha, numeros) in EXCEL.items():
               F.when(F.col("oficial").isNull(), F.lit("variedad_desconocida"))]
     fallos += [F.when(~F.coalesce(F.expr(f"try_cast({c} as double) > 0"), F.lit(False)), F.lit(f"{c}_no_valido")) for c in numeros]
     df = df.withColumn("_motivo", F.concat_ws(", ", *fallos)).cache()
-    apartar(t, df.where("_motivo <> ''").drop("oficial", "oficial_id"), F.col("_motivo"))
-    ok = df.where("_motivo = ''").drop("_motivo").withColumn(col_fecha, fecha)
+    entraron = {r["_archivo"]: r["count"] for r in crudo.groupBy("_archivo").count().collect()}
+    quedaron = {r["_archivo"]: r["count"] for r in df.where("_motivo = ''").groupBy("_archivo").count().collect()}
+    por_archivo |= {f"{t}/{a}.csv": (n, n - quedaron.get(a, 0)) for a, n in entraron.items()}
+    apartar(t, df.where("_motivo <> ''").drop("oficial", "oficial_id", "_archivo"), F.col("_motivo"))
+    ok = df.where("_motivo = ''").drop("_motivo", "_archivo").withColumn(col_fecha, fecha)
     for c in numeros:
         ok = ok.withColumn(c, F.col(c).cast("decimal(10,4)" if c == "precio_por_tallo" else "int"))
     validas[t] = (ok.withColumnRenamed("escrito", "variedad_escrita").withColumnRenamed("oficial", "variedad")
                     .withColumnRenamed("oficial_id", "variedad_id")).cache()
 
-# ================= 5. Escribir y comprobar que todo cuadra =================
+# ================= 5. Todos los controles =================
+# Primero se comprueba todo y despues se escribe: si algo falla, silver queda como estaba. Solo se escriben
+# cuarentena y calidad, para poder ver que paso.
+cuarentena = reduce(lambda a, x: a.unionByName(x), rechazos).withColumn("_procesado_en", F.current_timestamp()).cache()
+malas = {r["tabla"]: r["count"] for r in cuarentena.groupBy("tabla").count().collect()}
+informe = []
+for t, df in validas.items():
+    v, c, u = df.count(), malas.get(t, 0), unificadas[t]
+    informe.append((t, leidas[t], v, c, u, leidas[t] == v + c + u))
+calidad = spark.createDataFrame(informe, "tabla string, leidas long, validas long, cuarentena long, unificadas long, cuadra boolean")
+escribir(cuarentena, "cuarentena")
+escribir(calidad.withColumn("_procesado_en", F.current_timestamp()), "calidad")
+calidad.show(30, False)
+
+descuadres = [f[0] for f in informe if not f[5]]
+if descuadres:
+    raise RuntimeError(f"No cuadra: {descuadres}")
+
+# El limite se mira en cada tabla y en cada archivo Excel, nunca sobre el total: uno pequeno y danado no se esconde
+partes = {t: (leidas[t], malas.get(t, 0)) for t in validas} | por_archivo
+pasadas = [f"{p}: {c} de {n} filas ({100 * c / n:.1f} %)" for p, (n, c) in partes.items() if c > LIMITE * n]
+if pasadas:
+    raise RuntimeError(f"Cuarentena sobre el limite de {float(100 * LIMITE):g} %: {'; '.join(pasadas)}")
+
+# ================= 6. Escribir =================
 for t, df in validas.items():
     escribir(df.withColumn("_procesado_en", F.current_timestamp()), t)
 escribir(mapa_clientes.where("original <> principal"), "mapa_clientes")
 escribir(mapa_variedades.where("original <> principal"), "mapa_variedades")
-
-cuarentena = reduce(lambda a, x: a.unionByName(x), rechazos).withColumn("_procesado_en", F.current_timestamp()).cache()
-escribir(cuarentena, "cuarentena")
-malas = {r["tabla"]: r["count"] for r in cuarentena.groupBy("tabla").count().collect()}
 
 sin_pais = validas["clientes"].where(F.col("pais") == NEGOCIO["pais_desconocido"])
 avisos = sin_pais.agg(F.lit("clientes_con_pais_por_revisar").alias("aviso"), F.count(F.lit(1)).alias("cantidad"),
@@ -255,15 +294,3 @@ escribir(avisos.withColumn("_procesado_en", F.current_timestamp()), "avisos")
 aviso = avisos.first()
 if aviso["cantidad"]:
     print(f"AVISO: {aviso['cantidad']} clientes con pais por revisar: {aviso['detalle']}")
-
-informe = []
-for t, df in validas.items():
-    v, c, u = df.count(), malas.get(t, 0), unificadas[t]
-    informe.append((t, leidas[t], v, c, u, leidas[t] == v + c + u))
-calidad = spark.createDataFrame(informe, "tabla string, leidas long, validas long, cuarentena long, unificadas long, cuadra boolean")
-escribir(calidad.withColumn("_procesado_en", F.current_timestamp()), "calidad")
-calidad.show(30, False)
-
-descuadres = [f[0] for f in informe if not f[5]]
-if descuadres:
-    raise RuntimeError(f"No cuadra: {descuadres}")

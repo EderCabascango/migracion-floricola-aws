@@ -54,8 +54,9 @@ def test_apartar_duplicados_pierde_cosecha_real(lake, monkeypatch):
     asi que se agregan aqui: misma finca, dia, variedad, largo y tallos, dos veces."""
     spark, base = lake
     entrega = ["2025-03-01", "Dos entregas reales", "Freedom", 50, 200]
+    otras = [["2025-03-01", "Otras entregas", "Freedom", 50, 300 + n] for n in range(8)]      # para no pasar el 10 % del archivo
     escribir_csv(pathlib.Path(base) / "bronze/excel_csv/cosecha" / CARGA_1 / "dos_entregas.csv",
-                 [CABECERA_COSECHA, entrega, entrega])
+                 [CABECERA_COSECHA, entrega, entrega, *otras])
     correr(monkeypatch, base, "--duplicados", "apartar")
     assert calidad(spark, base)["excel_cosecha"]["cuadra"]
     en_silver = spark.read.parquet(f"{base}/silver/excel_cosecha").where("finca = 'Dos entregas reales'")

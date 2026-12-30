@@ -1,0 +1,121 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "LeerElTurnoYLaConsulta",
+      "Effect": "Allow",
+      "Action": "s3:GetObject",
+      "Resource": [
+        "arn:aws:s3:::fuyu-floricola-lake-wladi/control/orquestacion/*",
+        "arn:aws:s3:::fuyu-floricola-lake-wladi/athena/*",
+        "arn:aws:s3:::fuyu-floricola-lake-wladi/silver/floricola_silver.db/cuarentena/*",
+        "arn:aws:s3:::fuyu-floricola-lake-wladi/silver/floricola_silver.db/avisos/*"
+      ]
+    },
+    {
+      "Sid": "EscribirElTurnoYLaConsulta",
+      "Effect": "Allow",
+      "Action": "s3:PutObject",
+      "Resource": [
+        "arn:aws:s3:::fuyu-floricola-lake-wladi/control/orquestacion/*",
+        "arn:aws:s3:::fuyu-floricola-lake-wladi/athena/*"
+      ]
+    },
+    {
+      "Sid": "BorrarPedidosYLaCopiaDelOrigen",
+      "Effect": "Allow",
+      "Action": "s3:DeleteObject",
+      "Resource": [
+        "arn:aws:s3:::fuyu-floricola-lake-wladi/control/orquestacion/pedido_*",
+        "arn:aws:s3:::fuyu-floricola-lake-wladi/auditoria/origen/*"
+      ]
+    },
+    {
+      "Sid": "ListarSoloLoQueUsa",
+      "Effect": "Allow",
+      "Action": "s3:ListBucket",
+      "Resource": "arn:aws:s3:::fuyu-floricola-lake-wladi",
+      "Condition": {
+        "StringLike": {
+          "s3:prefix": [
+            "control/orquestacion/*",
+            "bronze/excel_csv/*",
+            "auditoria/origen/*",
+            "athena/*",
+            "silver/floricola_silver.db/cuarentena/*",
+            "silver/floricola_silver.db/avisos/*"
+          ]
+        }
+      }
+    },
+    {
+      "Sid": "UbicacionDelBucketParaAthena",
+      "Effect": "Allow",
+      "Action": "s3:GetBucketLocation",
+      "Resource": "arn:aws:s3:::fuyu-floricola-lake-wladi"
+    },
+    {
+      "Sid": "ArrancarSoloEsteProceso",
+      "Effect": "Allow",
+      "Action": "states:StartExecution",
+      "Resource": "arn:aws:states:us-east-2:*:stateMachine:floricola-proceso"
+    },
+    {
+      "Sid": "VerSusCorridas",
+      "Effect": "Allow",
+      "Action": "states:DescribeExecution",
+      "Resource": "arn:aws:states:us-east-2:*:execution:floricola-proceso:*"
+    },
+    {
+      "Sid": "VerCuandoCorrioSilver",
+      "Effect": "Allow",
+      "Action": "glue:GetJobRuns",
+      "Resource": "arn:aws:glue:us-east-2:*:job/bronze-a-silver"
+    },
+    {
+      "Sid": "VerSiLaBaseEstaEncendida",
+      "Effect": "Allow",
+      "Action": "rds:DescribeDBInstances",
+      "Resource": "arn:aws:rds:us-east-2:*:db:floricola-db"
+    },
+    {
+      "Sid": "ContarCuarentenaYAvisos",
+      "Effect": "Allow",
+      "Action": [
+        "athena:StartQueryExecution",
+        "athena:GetQueryExecution",
+        "athena:GetQueryResults"
+      ],
+      "Resource": "arn:aws:athena:us-east-2:*:workgroup/primary"
+    },
+    {
+      "Sid": "CatalogoDeEsasDosTablas",
+      "Effect": "Allow",
+      "Action": [
+        "glue:GetDatabase",
+        "glue:GetTable"
+      ],
+      "Resource": [
+        "arn:aws:glue:us-east-2:*:catalog",
+        "arn:aws:glue:us-east-2:*:database/floricola_silver",
+        "arn:aws:glue:us-east-2:*:table/floricola_silver/cuarentena",
+        "arn:aws:glue:us-east-2:*:table/floricola_silver/avisos"
+      ]
+    },
+    {
+      "Sid": "AvisarSoloEnEsteTema",
+      "Effect": "Allow",
+      "Action": "sns:Publish",
+      "Resource": "arn:aws:sns:us-east-2:*:floricola-alertas"
+    },
+    {
+      "Sid": "Registros",
+      "Effect": "Allow",
+      "Action": [
+        "logs:CreateLogStream",
+        "logs:PutLogEvents"
+      ],
+      "Resource": "arn:aws:logs:us-east-2:*:log-group:/aws/lambda/floricola-operacion:*"
+    }
+  ]
+}

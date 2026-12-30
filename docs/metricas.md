@@ -47,6 +47,7 @@ En los reportes, el dinero se llama **"venta a precio de finca"**: no es el prec
 | 7 | Tallos esperados para San Valentín | Decisión 10. Para el total de la empresa se suman las tres columnas `segun_*`; sumar los mínimos o los máximos daría un rango falso | `proy_san_valentin` |
 | 8 | Precio promedio por tallo, por mes y variedad | Suma de `base` / suma de tallos (pesa más lo que más se vende) | `fact_ventas` |
 | 9 | Cambio de ventas entre años: ¿tallos o precio? | Tallos: diferencia de tallos al precio promedio del año anterior. Precio: mismo producto, mes y temporada a otro precio. Mezcla: lo que queda, por vender en otra época u otros productos. Periodos iguales | `fact_ventas` |
+| 10 | Los 3 mejores clientes de cada año | Los 3 clientes con más venta. Venta = suma de `base` de las líneas de facturas emitidas, a precio de finca; año de la factura; cliente ya unificado. Ver el corte de 2026 en [Límites](#límites) | `fact_ventas`, `dim_cliente` |
 
 ## Cifras de control (silver en AWS)
 
@@ -63,5 +64,8 @@ En los reportes, el dinero se llama **"venta a precio de finca"**: no es el prec
   Ya están en AWS ([reporte](reportes/fase2-gold-aws.md)).
 - Un cliente que vuelve después de más de un año sin comprar saldría como "nuevo". Hoy no hay ninguno así.
 - La pregunta 4 mide venta, no ganancia: no hay costos.
+- **2026 no está completo.** Las ventas van del 2024-01-01 al 2026-12-23 (`min(fecha)` y `max(fecha)` de `fact_ventas` en Athena,
+  30 de diciembre de 2026). 2024 y 2025 están completos; a 2026 le faltan los últimos 8 días. En la pregunta 10, el orden de los
+  clientes dentro de cada año es válido, pero para comparar montos entre años hay que usar el mismo corte de fechas.
 - La moneda no está en el esquema; se supone dólares.
 - El CDC marca por número de secuencia: un cambio confirmado tarde podría saltarse (deuda conocida).

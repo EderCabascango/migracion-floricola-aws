@@ -1,5 +1,6 @@
 #!/bin/bash
 # Publica en AWS el codigo del repositorio. Uso: bash infra/desplegar.sh silver|gold|bronze|cdc|conciliacion|lambda
+#   Fase 4: orquestacion <correo> | orquestacion-borrar | horario diario|barrido ENABLED|DISABLED
 # Desplegar no ejecuta nada; los jobs de Glue cuestan mientras corren.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -42,5 +43,8 @@ case "${1:-}" in
     pip3 install -q openpyxl -t "$t"; (cd "$t" && zip -qr funcion.zip .)
     aws lambda update-function-code --function-name excel-a-csv --zip-file "fileb://$t/funcion.zip" >/dev/null
     echo "lambda excel-a-csv actualizada" ;;
-  *) echo "Uso: bash infra/desplegar.sh silver|gold|bronze|cdc|conciliacion|lambda"; exit 1 ;;
+  orquestacion)        exec bash infra/orquestacion.sh crear "${2:-}" ;;
+  orquestacion-borrar) exec bash infra/orquestacion.sh borrar ;;
+  horario)             exec bash infra/orquestacion.sh horario "${2:-}" "${3:-}" ;;
+  *) echo "Uso: bash infra/desplegar.sh silver|gold|bronze|cdc|conciliacion|lambda|orquestacion <correo>|orquestacion-borrar|horario <cual> <estado>"; exit 1 ;;
 esac
