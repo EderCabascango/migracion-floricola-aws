@@ -1,6 +1,6 @@
 # Fase 3: conciliación del origen al destino
 
-Fecha: 30 de diciembre de 2026. Región us-east-2. Datos sintéticos. **Todo corrió en local, en Docker; no se tocó AWS.**
+Fecha: 30 de diciembre de 2026. Región us-east-2. Datos sintéticos. **Todo corrió en Docker, en la PC y en GitHub; no se tocó AWS.**
 
 **Resultado:** la corrida limpia compara 192 medidas y no deja ninguna diferencia sin explicar. Los errores puestos a propósito se
 detectan todos. El job de AWS, su rol y el orden de ejecución están escritos y esperan auditoría.
@@ -14,12 +14,27 @@ Son dos jobs, no uno:
 | `origen-a-auditoria` | Copia las 13 tablas y `cambios` a `auditoria/origen/`, en una sesión de solo lectura | Sí |
 | `conciliacion` | Compara origen, bronze, silver y gold; escribe el informe y falla si queda algo sin explicar | No |
 
-**Por qué dos (decisión para auditar).** El pedido era un job que leyera la base. Se separó por dos motivos:
+**Por qué dos (aprobado por Wladimir).** El pedido era un job que leyera la base. Se separó por dos motivos:
 
 - Un job conectado a la red de la base sale con una dirección privada y puede no llegar al catálogo de Glue, que Iceberg necesita.
   [AWS lo resuelve](https://repost.aws/knowledge-center/glue-connect-time-out-error) con un punto de acceso o una puerta NAT, que se pagan.
   No se comprobó en esta cuenta.
 - La base queda encendida solo mientras se copia. Si la comparación falla, se repite sin volver a encenderla.
+
+### La copia de la base
+
+| Pregunta | Respuesta |
+| --- | --- |
+| **¿Qué se copia?** | Las 13 tablas completas, tal como están, y 5 columnas de `cambios` (`seq`, `tabla`, `operacion`, `fila_id`, `datos`). Incluye nombre, correo e ID fiscal de los clientes, y precios. Aquí son sintéticos; en una empresa real serían datos personales |
+| **¿Dónde queda?** | En el bucket del lake, carpeta `auditoria/origen/<tabla>/`, en Parquet. No se registra en el catálogo: no aparece como tabla en Athena |
+| **¿Quién puede leerla?** | De los roles del proyecto, solo `floricola-conciliacion-glue`: las políticas de ingesta, silver y gold no incluyen `auditoria/`. También cualquier usuario o rol de la cuenta con acceso amplio a S3, como un administrador |
+| **¿Cuándo se borra?** | **Sola, nunca.** Cada corrida de `origen-a-auditoria` reemplaza la anterior: hay una sola copia, no un historial |
+
+**Propuesta:** borrarla a mano cuando la conciliación quede auditada (paso 8 del plan). Mientras exista, se puede repetir la comparación
+sin encender la base. El informe no depende de ella, pero `detalle` sí guarda los dos valores de cada celda distinta. Bronze ya
+contiene los mismos datos, así que borrar la copia no los elimina del lake.
+
+No se comprobó en AWS si otros roles o usuarios de la cuenta tienen acceso amplio al bucket.
 
 ## 2. Qué compara
 
@@ -106,7 +121,22 @@ después de que corrió el CDC. Una segunda corrida del CDC carga 0 y no lo recu
 - `silver.py` y `gold.py` aceptan `--catalogo`, solo para pruebas. En AWS no cambia nada y no hace falta volver a publicarlos.
 - Las cifras de control de silver y gold se comprueban también en Iceberg: 5 804 625 tallos, 1 879 547.66 de venta a precio de finca, 4976 facturas.
 
-Pendiente: resultado de la suite en GitHub.
+### Suite completa en GitHub
+
+Rama `fase3-conciliacion`, commit `5db91d0`, [corrida 52799398132](https://github.com/EderCabascango/migracion-floricola-aws/actions/runs/52799398132).
+Los seis grupos muestran `pyspark 4.1.1` e `iceberg-spark-runtime-4.1_2.13-1.11.0.jar`. No falló ninguno, así que no hubo que corregir código.
+
+| Grupo | Pruebas | Resultado |
+| --- | --- | --- |
+| Conciliación limpia | 4 | Pasan. Mismas 192 medidas que en la PC |
+| Errores en la base y el CDC | 5 | Pasan |
+| Errores en silver y gold | 4 | Pasan. Incluye el cliente unificado de más y lo previsto que no ocurrió |
+| Gold | 31 | Pasan |
+| Silver | 9 | Pasan |
+| Resto | 48 | Pasan |
+| **Total** | **101** | **101 pasan**, en unos 6 minutos |
+
+En la PC, Docker se colgó al correr dos grupos a la vez junto con otros contenedores. Desde ahora la suite completa corre en GitHub.
 
 ## 6. Plan para AWS (sin ejecutar)
 
@@ -136,11 +166,13 @@ de la conexión es el mismo de los otros jobs.
 | 5 | **Apagar la base** | Estado `stopped` |
 | 6 | `conciliacion` | `CONCILIADO: ninguna diferencia sin explicar` |
 | 7 | Consultar `resumen` y `detalle` en Athena | Lo mismo que en la sección 3 |
+| 8 | Con el visto bueno de Wladimir, borrar `auditoria/origen/` | La carpeta queda vacía; las tablas del informe siguen |
 
 La base se apaga en el paso 5, antes de conciliar, y también si fallan los pasos 3 o 4. No se abre ningún puerto.
 
     aws rds start-db-instance --db-instance-identifier floricola-db --region us-east-2 --profile floricola
     aws rds stop-db-instance --db-instance-identifier floricola-db --region us-east-2 --profile floricola
+    aws s3 rm s3://fuyu-floricola-lake-wladi/auditoria/origen/ --recursive --profile floricola      # paso 8
 
 ### Costo estimado
 
