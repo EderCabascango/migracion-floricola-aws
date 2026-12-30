@@ -1,9 +1,12 @@
 #!/bin/bash
-# Recarga las cuatro tablas de cosecha desde AWS CloudShell (us-east-2). Pide la clave con entrada oculta.
+# Corre desde AWS CloudShell (us-east-2) un script que cambia la base. Pide la clave con entrada oculta.
+# Por defecto recarga las cuatro tablas de cosecha. Para los precios:
+#   PAQUETE=s3://fuyu-floricola-lake-wladi/scripts/precios/precios.zip SCRIPT=sql/actualizar_precios.py bash recargar_cloudshell.sh [--volver]
 # Abre el puerto 5432 solo para la IP de esta sesion y lo cierra siempre al salir.
 set -uo pipefail
 export AWS_DEFAULT_REGION=us-east-2 AWS_PAGER=""
 PAQUETE=${PAQUETE:-s3://fuyu-floricola-lake-wladi/scripts/recarga/recarga.zip}
+SCRIPT=${SCRIPT:-sql/recargar_cosecha.py}
 MARCA="recarga-cloudshell-$$-$RANDOM"   # identifica la regla de esta corrida
 SG="" TMP=$(mktemp -d)
 
@@ -62,5 +65,5 @@ for i in 1 2 3 4 5 6; do
 done
 echo "    La base responde."
 
-echo "4/4 Recarga"
-"$PY" "$TMP/sql/recargar_cosecha.py"
+echo "4/4 Ejecutando $SCRIPT"
+"$PY" "$TMP/$SCRIPT" "$@"

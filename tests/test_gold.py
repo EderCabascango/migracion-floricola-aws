@@ -24,6 +24,7 @@ ESQUEMAS = {
     "recepcion_lineas": "id string, recepcion_id string, variedad_id string, largo_cm int, tallos_totales int, "
                         "tallos_exportacion int, tallos_nacional int",
     "recepcion_devoluciones": "id string, linea_id string, motivo_id string, tallos int",
+    "pedidos": "id string, numero int, cliente_id string, fecha_pedido date, fecha_despacho date, estado string",
 }
 
 
@@ -39,6 +40,7 @@ class Silver:
         self.t["recepciones"] = [("r1", D(2024, 1, 2), "k1", "cerrada")]
         self.t["recepcion_lineas"] = [("rl1", "r1", "v1", 50, 100_100, 100_000, 100), ("rl2", "r1", "v2", 50, 100_000, 100_000, 0)]
         self.t["recepcion_devoluciones"] = [("d1", "rl1", "m1", 100)]
+        self.t["pedidos"] = [("p1", 1, "c1", D(2026, 12, 20), HOY, "despachado")]
         self.facturar("c1", HOY, 100)
 
     def facturar(self, cliente, fecha, tallos, variedad="v1", estado="emitida", precio=1.0):
@@ -119,21 +121,73 @@ def test_estado_de_cada_cliente(silver, monkeypatch):
     assert {r["periodo_hasta"] for r in resumen.values()} == {HOY}   # desde la ultima venta, no desde hoy
 
 
-def test_proyeccion_con_numeros_a_mano(silver, monkeypatch):
-    silver.t["facturas"], silver.t["factura_lineas"] = [], []
-    # anio completo: 1000 en 2024 y 4000 en 2026 -> g = 2
-    for fecha, tallos in ((D(2024, 2, 1), 100), (D(2024, 7, 1), 900), (D(2025, 1, 14), 300), (D(2025, 1, 13), 999),
-                          (D(2026, 2, 14), 1000), (D(2026, 2, 15), 3000)):
-        silver.facturar("c1", fecha, tallos)
-    silver.facturar("c1", D(2026, 2, 1), 700, estado="anulada")
+def test_el_estado_se_mide_en_tallos_no_en_dinero(silver, monkeypatch):
+    antes, ahora = D(2025, 6, 1), D(2026, 6, 1)
+    silver.t["clientes"] += [("menos_tallos", "a", "Rusia", "Rusia"), ("menos_dinero", "b", "Rusia", "Rusia")]
+    silver.facturar("menos_tallos", antes, 1000, precio=0.25); silver.facturar("menos_tallos", ahora, 700, precio=0.50)
+    silver.facturar("menos_dinero", antes, 1000, precio=0.50); silver.facturar("menos_dinero", ahora, 1000, precio=0.25)
     silver.correr(monkeypatch)
-    p = {r["variedad_id"]: r for r in silver.gold("proy_san_valentin")}
+    r = {r["cliente_id"]: r for r in silver.gold("resumen_clientes")}
+    assert r["menos_tallos"]["estado"] == "baja" and r["menos_dinero"]["estado"] == "estable"
+    assert [float(r["menos_dinero"][c]) for c in ("venta_finca_anterior", "venta_finca_actual")] == [500, 250]
+
+
+def proyeccion(silver, monkeypatch, *ventas):
+    silver.t["facturas"], silver.t["factura_lineas"] = [], []
+    for fecha, tallos in ventas:
+        silver.facturar("c1", fecha, tallos)
+    silver.facturar("c1", ventas[-1][0], 700, estado="anulada")
+    silver.correr(monkeypatch)
+    return {r["variedad_id"]: r for r in silver.gold("proy_san_valentin")}
+
+
+TRES_TEMPORADAS = ((D(2024, 1, 2), 50), (D(2024, 2, 1), 100), (D(2024, 6, 30), 850), (D(2024, 7, 1), 9999),
+                   (D(2025, 1, 14), 300), (D(2025, 1, 13), 999), (D(2026, 2, 14), 1000), (D(2026, 6, 30), 3000))
+
+
+def test_proyeccion_con_numeros_a_mano(silver, monkeypatch):
+    """Hasta el 30 de junio: 1000 en 2024 y 4000 en 2026, g = 2. Lo vendido despues de esa fecha en 2024 no cuenta."""
+    p = proyeccion(silver, monkeypatch, *TRES_TEMPORADAS)
     v1 = p["v1"]
     assert v1["crecimiento_anual"] == pytest.approx(2)
-    assert [float(v1[f"segun_{a}"]) for a in (2024, 2025, 2026)] == [800, 1200, 2000]      # 100*8, 300*4, 1000*2
+    assert [v1[f"anio_{n}"] for n in (1, 2, 3)] == [2024, 2025, 2026]
+    assert [float(v1[f"segun_{n}"]) for n in (1, 2, 3)] == [800, 1200, 2000]      # 100*8, 300*4, 1000*2
     assert (v1["tallos_esperados"], v1["tallos_minimo"], v1["tallos_maximo"]) == (1333, 800, 2000)
     assert v1["temporada"] == 2027 and "solo 3 temporadas" in v1["nota"]
     assert p["v2"]["tallos_esperados"] == 0                # sin ventas en temporada: aparece, con cero
+
+
+def test_temporada_incompleta_no_cuenta(silver, monkeypatch):
+    """Con ventas hasta el 13-feb-2027 esa temporada no ha terminado: todo queda igual, tambien g (2026 con su propio corte)."""
+    v1 = proyeccion(silver, monkeypatch, *TRES_TEMPORADAS, (D(2027, 2, 13), 5000))["v1"]
+    assert [v1[f"anio_{n}"] for n in (1, 2, 3)] == [2024, 2025, 2026] and v1["temporada"] == 2027
+    assert v1["crecimiento_anual"] == pytest.approx(2) and v1["tallos_esperados"] == 1333
+
+
+def test_temporada_nueva_completa_desplaza_a_la_mas_antigua(silver, monkeypatch):
+    v1 = proyeccion(silver, monkeypatch, *TRES_TEMPORADAS, (D(2027, 2, 14), 5000))["v1"]
+    assert [v1[f"anio_{n}"] for n in (1, 2, 3)] == [2025, 2026, 2027] and v1["temporada"] == 2028
+    assert v1["crecimiento_anual"] == pytest.approx((5000 / 1299) ** 0.5)          # 1 ene a 14 feb: 5000 contra 300 + 999
+
+
+def test_sin_tres_temporadas_completas_no_hay_proyeccion(silver, monkeypatch):
+    """La primera temporada empezo sin registros (ventas desde el 20-ene-2024): quedan dos y no se inventa un numero."""
+    v1 = proyeccion(silver, monkeypatch, (D(2024, 1, 20), 100), (D(2025, 2, 1), 300), (D(2026, 3, 1), 1000))["v1"]
+    assert v1["temporadas_usadas"] == 2 and v1["tallos_esperados"] is None and "hacen falta 3" in v1["nota"]
+
+
+def test_pedidos_con_dias_y_anulados(silver, monkeypatch):
+    silver.t["pedidos"] += [("p2", 2, "c2", D(2023, 12, 28), D(2024, 1, 2), "despachado"), ("p3", 3, "c2", D(2026, 1, 1), D(2026, 1, 9), "anulado")]
+    silver.correr(monkeypatch)
+    assert {r["pedido_id"]: (r["dias_despacho"], r["estado"]) for r in silver.gold("fact_pedidos")} == {
+        "p1": (3, "despachado"), "p2": (5, "despachado"), "p3": (None, "anulado")}
+    assert min(r["fecha"] for r in silver.gold("dim_fecha")) == D(2023, 1, 1)       # cubre pedidos tomados en 2023
+
+
+def test_los_sql_no_tienen_anios_fijos():
+    import re
+    for archivo in (RAIZ / "sql/gold").glob("*.sql"):
+        assert not re.search(r"\b20\d\d\b", archivo.read_text(encoding="utf-8")), archivo.name
 
 
 def test_recepcion_anulada_no_es_cosecha(silver, monkeypatch):
@@ -161,6 +215,9 @@ def danar(tabla, fila):
     (lambda s: s.facturar("c1", HOY, 5, estado="borrador"), "no coincide con silver: ventas"),   # estado desconocido
     (danar("recepcion_lineas", ("rl9", "sin_recepcion", "v1", 50, 5, 5, 0)), "no coincide con silver: cosecha"),
     (danar("recepcion_devoluciones", ("d2", "sin_linea", "m1", 1)), "no coincide con silver: rechazo"),
+    (danar("pedidos", ("p1", 1, "c1", HOY, HOY, "despachado")), "fact_pedidos: 1 claves repetidas"),
+    (danar("pedidos", ("p2", 2, "fantasma", HOY, HOY, "despachado")), "fact_pedidos: 1 filas sin dim_cliente"),
+    (danar("pedidos", ("p2", 2, "c1", None, HOY, "despachado")), "fact_pedidos: 1 filas sin dim_fecha"),
     (lambda s: s.facturar("c1", HOY, 100_001, variedad="v2"), "variedad v2 vende 100001 tallos y cosecha 100000"),
     (lambda s: (s.t["variedades"].append(("v3", "Sin cosecha")), s.facturar("c1", HOY, 1, variedad="v3")), "variedad v3 vende 1"),
 ])
@@ -213,15 +270,23 @@ def test_cifras_de_control(completo):
         == (6678, 6_495_164, 6_162_419, 332_745)
     assert una("select count(*), sum(tallos) from fact_rechazo") == (6667, 332_745)
     assert una("select count(*), count_if(pais = 'Canadá'), count_if(pais = 'Por revisar') from dim_cliente") == (40, 11, 0)
-    assert una("select sum(tallos_2024), sum(tallos_2025), sum(tallos_2026) from proy_san_valentin") == (390_250, 548_475, 529_100)
-    assert una("select max(crecimiento_anual) from proy_san_valentin")[0] == pytest.approx(1.1144, abs=0.00005)
+    assert una("select count(*), count_if(estado = 'anulado'), round(avg(dias_despacho), 1) from fact_pedidos") == (5133, 154, 6.0)
+    assert {r[0]: r[1] for r in completo.sql("select estado, count(*) from resumen_clientes group by estado").collect()} \
+        == {"baja": 6, "estable": 21, "sube": 9, "nuevo": 4}
+    assert una("select sum(tallos_1), sum(tallos_2), sum(tallos_3), max(temporada) from proy_san_valentin") \
+        == (390_250, 548_475, 529_100, 2027)
+    assert una("select max(crecimiento_anual) from proy_san_valentin")[0] == pytest.approx(1.1282, abs=0.00005)
 
 
 def test_consultas_del_gerente(completo):
     """Todas corren y devuelven filas; el total de San Valentin da el rango aprobado."""
     archivos = sorted((RAIZ / "sql/consultas").glob("*.sql"))
     respuestas = {a.stem: completo.sql(a.read_text(encoding="utf-8")).collect() for a in archivos}
-    assert len(respuestas) == 9 and all(respuestas.values())
+    assert len(respuestas) == 12 and all(respuestas.values())
     total = respuestas["7b_san_valentin_total"][0]
-    assert [int(x) for x in total] == [540_112, 603_637, 681_162, 3]
+    assert [int(x) for x in total] == [2027, 560_345, 618_442, 698_070, 3]
     assert sum(r["clientes"] for r in respuestas["3a_venta_por_pais"]) <= 40
+    for r in respuestas["9_cambio_de_ventas"]:             # las tres partes suman el cambio
+        assert float(r["por_tallos"] + r["por_precio"] + r["por_mezcla"]) == pytest.approx(float(r["cambio"]), abs=0.02)
+    assert [r["anio"] for r in respuestas["9_cambio_de_ventas"]] == [2025, 2026]
+    assert all(0.1 < r["precio_promedio_por_tallo"] < 0.8 for r in respuestas["8_precio_por_mes_y_variedad"])

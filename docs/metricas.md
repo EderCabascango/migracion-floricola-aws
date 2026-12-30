@@ -18,22 +18,21 @@ Las cifras de abajo salen de silver en AWS, consultadas en Athena el 29 de dicie
    3 de ellos son `UPDATE` de facturas a `anulada`. Las 3 facturas corresponden a pedidos despachados
    (números 5130, 5131 y 5133). En el origen generado hay 154 anuladas; sumando las 3 da 157.
 6. **Clientes que están bajando.** Últimos 12 meses contra los 12 anteriores, contados desde la última fecha con
-   ventas, no desde hoy. Baja si cae 20 % o más. Sin compras en el periodo anterior es "nuevo", no "baja".
+   ventas, no desde hoy. Se mide en **tallos**: baja si cae 20 % o más, sube si crece 20 % o más, lo demás es "estable". Sin
+   compras en el periodo anterior es "nuevo", no "baja". El dinero va al lado, solo como información.
 7. **Países.** Se comparan sin tildes, mayúsculas ni espacios sobrantes y se muestran con su nombre oficial: Canadá,
    España, Estados Unidos, Kazajistán, Países Bajos y Rusia. Se aplica en silver. Un país desconocido o vacío no manda al
    cliente a cuarentena, porque arrastraría sus facturas: queda "Por revisar" y se cuenta en la tabla `avisos`.
 8. **Las facturas anuladas no son venta.** Se conservan aparte (`fact_anuladas`), para saber cuántas y de qué cliente.
 9. **San Valentín:** del 14 de enero al 14 de febrero, ambos incluidos, por fecha de factura.
-10. **Proyección de San Valentín.** g = raíz de (tallos vendidos en 2026 / vendidos en 2024), con las ventas de todo el
-    año. Cada temporada se lleva a 2027 (2024·g³, 2025·g², 2026·g). Esperado es el promedio; mínimo y máximo, el menor y el
-    mayor de los tres. Siempre se muestra el rango y que son solo 3 temporadas.
+10. **Proyección de San Valentín.** Usa las tres últimas temporadas completas y proyecta la siguiente (hoy: 2024, 2025 y 2026
+    para 2027). g = raíz de (tallos del tercer año / tallos del primero), los dos desde enero hasta el mismo mes y día: el de
+    la última venta. Cada temporada se lleva a la siguiente (primera·g³, segunda·g², tercera·g). Esperado es el promedio; mínimo
+    y máximo, el menor y el mayor de los tres. Una temporada que no ha terminado no cuenta; sin tres completas no se proyecta. Siempre se muestra el rango y que son solo 3 temporadas.
 
 La lista de países, la ventana de San Valentín, los meses y los umbrales están en `config/negocio.json`.
 
-**Por confirmar** (no lo decía la regla; se eligió lo más parecido a lo aprobado):
-
-- "Sube" es subir 20 % o más, igual que el umbral de baja. Lo demás es "estable".
-- La comparación de clientes es en dinero, no en tallos.
+En los reportes, el dinero se llama **"venta a precio de finca"**: no es el precio de exportación.
 
 ## Métricas
 
@@ -41,11 +40,13 @@ La lista de países, la ventana de San Valentín, los meses y los umbrales está
 | --- | --- | --- | --- |
 | 1 | Tallos cosechados por variedad y mes | Suma de `tallos_totales`, sin recepciones anuladas; mes de la fecha de recepción | `fact_cosecha` (ERP) |
 | 2 | Flor rechazada para exportación, por motivo | Tallos `tallos_nacional` / `tallos_totales`, por motivo de `recepcion_devoluciones` | `fact_cosecha`, `fact_rechazo` |
-| 3 | Venta por cliente y país | Suma de `base` de las líneas de facturas emitidas (igual al total: el IVA es 0); fecha de la factura; cliente ya unificado | `fact_ventas`, `dim_cliente` |
+| 3 | Venta a precio de finca por cliente y país | Suma de `base` de las líneas de facturas emitidas (igual al total: el IVA es 0); fecha de la factura; cliente ya unificado | `fact_ventas`, `dim_cliente` |
 | 4 | Variedad que más dinero trae | Suma de `base` de las líneas de facturas emitidas, por variedad ya unificada | `fact_ventas` |
-| 5 | Días de despacho | Días entre `fecha_pedido` y `fecha_despacho`, sin pedidos anulados | `pedidos` (silver: gold no tiene tabla de pedidos) |
-| 6 | Clientes que están bajando | Compra en los últimos 12 meses frente a los 12 anteriores, por cliente unificado. Baja si cae 20 % o más | `resumen_clientes` |
+| 5 | Días de despacho | Días entre `fecha_pedido` y `fecha_despacho`, sin pedidos anulados | `fact_pedidos` |
+| 6 | Clientes que están bajando | Tallos comprados en los últimos 12 meses frente a los 12 anteriores, por cliente unificado. Baja si cae 20 % o más | `resumen_clientes` |
 | 7 | Tallos esperados para San Valentín | Decisión 10. Para el total de la empresa se suman las tres columnas `segun_*`; sumar los mínimos o los máximos daría un rango falso | `proy_san_valentin` |
+| 8 | Precio promedio por tallo, por mes y variedad | Suma de `base` / suma de tallos (pesa más lo que más se vende) | `fact_ventas` |
+| 9 | Cambio de ventas entre años: ¿tallos o precio? | Tallos: diferencia de tallos al precio promedio del año anterior. Precio: mismo producto, mes y temporada a otro precio. Mezcla: lo que queda, por vender en otra época u otros productos. Periodos iguales | `fact_ventas` |
 
 ## Cifras de control (silver en AWS)
 
@@ -59,9 +60,8 @@ La lista de países, la ventana de San Valentín, los meses y los umbrales está
 ## Límites
 
 - Los precios son de finca con poscosecha, de una tesis de 2017 actualizada con exportación ([fuentes](investigacion-precios.md)).
-  En AWS siguen los precios anteriores: hay que recargar pedidos y facturas.
+  En AWS siguen los precios anteriores: se corrigen con `sql/actualizar_precios.py`, ya ensayado.
 - En AWS, silver todavía tiene `Canada` y `Canadá` separados: la regla de países está hecha y probada, pero sin desplegar.
-- 2026 llega hasta el 23 de diciembre y 2024 está completo: g sale un poco baja.
 - Un cliente que vuelve después de más de un año sin comprar saldría como "nuevo". Hoy no hay ninguno así.
 - La pregunta 4 mide venta, no ganancia: no hay costos.
 - La moneda no está en el esquema; se supone dólares.

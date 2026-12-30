@@ -15,7 +15,7 @@ begin
 end $$;
 do $$ declare t text;
 begin
-  foreach t in array array['clientes','pedidos','facturas','factura_lineas'] loop
+  foreach t in array array['clientes','pedidos','facturas','factura_lineas','pedido_lineas'] loop
     execute format('drop trigger if exists cdc on %I', t);
     execute format('create trigger cdc after insert or update or delete on %I for each row execute function registrar_cambio()', t);
   end loop;

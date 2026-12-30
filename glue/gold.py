@@ -49,7 +49,7 @@ if PARAMETROS["sv_inicio"] > PARAMETROS["sv_fin"]:
 # El Excel no esta en esta lista a proposito: la cosecha oficial es la del ERP
 silver = {}
 for t in ("variedades", "clientes", "cultivos", "motivos_devolucion", "facturas", "factura_lineas",
-          "recepciones", "recepcion_lineas", "recepcion_devoluciones"):
+          "recepciones", "recepcion_lineas", "recepcion_devoluciones", "pedidos"):
     silver[t] = spark.table(f"lake.floricola_silver.{t}") if ICEBERG else spark.read.parquet(f"{BASE}/silver/{t}")
     silver[t].createOrReplaceTempView(f"silver_{t}")
 
@@ -59,6 +59,7 @@ CLAVES = {   # tabla: clave que no se puede repetir. El orden importa: cada SQL 
     "dim_finca": "finca_id", "dim_motivo": "motivo_id",
     "fact_ventas": "factura_linea_id", "fact_anuladas": "factura_linea_id",
     "fact_cosecha": "recepcion_linea_id", "fact_rechazo": "devolucion_id",
+    "fact_pedidos": "pedido_id",
     "resumen_clientes": "cliente_id", "proy_san_valentin": "variedad_id",
 }
 gold = {}
@@ -77,12 +78,13 @@ for t, clave in CLAVES.items():
         fallos.append(f"{t}: {repetidas} claves repetidas y {vacias} vacias")
 
 # b) todo hecho tiene su dimension
-DIMENSIONES = {"fecha": "dim_fecha", "variedad_id": "dim_variedad", "cliente_id": "dim_cliente",
+DIMENSIONES = {"fecha": "dim_fecha", "fecha_pedido": "dim_fecha", "fecha_despacho": "dim_fecha", "variedad_id": "dim_variedad", "cliente_id": "dim_cliente",
                "finca_id": "dim_finca", "motivo_id": "dim_motivo"}
-for t in ("fact_ventas", "fact_anuladas", "fact_cosecha", "fact_rechazo", "resumen_clientes", "proy_san_valentin"):
+for t in ("fact_ventas", "fact_anuladas", "fact_cosecha", "fact_rechazo", "fact_pedidos",
+          "resumen_clientes", "proy_san_valentin"):
     for col, dim in DIMENSIONES.items():
         if col in gold[t].columns:
-            huerfanas = gold[t].join(gold[dim].select(col), col, "left_anti").count()
+            huerfanas = gold[t].join(gold[dim].select(F.col(CLAVES[dim]).alias(col)), col, "left_anti").count()
             if huerfanas:
                 fallos.append(f"{t}: {huerfanas} filas sin {dim}")
 
@@ -103,6 +105,7 @@ anuladas_r = silver["recepciones"].where("estado = 'anulada'").select(F.col("id"
 cosechadas = silver["recepcion_lineas"].join(anuladas_r, "recepcion_id", "left_anti")
 descartadas = silver["recepcion_lineas"].join(anuladas_r, "recepcion_id", "left_semi").select(F.col("id").alias("linea_id"))
 devueltas = silver["recepcion_devoluciones"].join(descartadas, "linea_id", "left_anti")
+despachados = silver["pedidos"].where("estado <> 'anulado'").withColumn("dias", F.datediff("fecha_despacho", "fecha_pedido"))
 ventas, anuladas = gold["fact_ventas"], gold["fact_anuladas"]
 en_silver, en_gold = totales(silver["factura_lineas"], "cantidad", "base"), totales(ventas.unionByName(anuladas), "tallos", "monto")
 CONTROL = [   # (que se compara, silver, gold)
@@ -115,6 +118,9 @@ CONTROL = [   # (que se compara, silver, gold)
      totales(cosechadas, "tallos_totales", "tallos_exportacion", "tallos_nacional"),
      totales(gold["fact_cosecha"], "tallos_totales", "tallos_exportables", "tallos_rechazados")),
     ("rechazo: devoluciones, tallos", totales(devueltas, "tallos"), totales(gold["fact_rechazo"], "tallos")),
+    ("pedidos", silver["pedidos"].count(), gold["fact_pedidos"].count()),
+    ("pedidos anulados", silver["pedidos"].where("estado = 'anulado'").count(), gold["fact_pedidos"].where("dias_despacho is null").count()),
+    ("pedidos despachados, dias", totales(despachados, "dias"), totales(gold["fact_pedidos"].where("estado <> 'anulado'"), "dias_despacho")),
     ("clientes", silver["clientes"].count(), gold["dim_cliente"].count()),
     ("clientes en el resumen", silver["clientes"].count(), gold["resumen_clientes"].count()),
     ("variedades", silver["variedades"].count(), gold["dim_variedad"].count()),

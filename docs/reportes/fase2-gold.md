@@ -1,5 +1,8 @@
 # Fase 2: gold en local
 
+> **Reemplazado en parte** por [fase2-precios.md](fase2-precios.md): los clientes ahora se miden en tallos, la proyección usa
+> el mismo corte en ambos años y existe `fact_pedidos`.
+
 Fecha: 29 de diciembre de 2026. Datos sintéticos. Todo corrió en Docker con Parquet; **no se tocó AWS**.
 
 **Resultado:** las 11 tablas de gold se construyen y todas las cifras de control coinciden. Cinco de las siete preguntas del
@@ -9,8 +12,8 @@ todavía necesita silver (sección 5).
 Datos usados: los del generador más los 4 cambios del CDC que hay en AWS (facturas 5130, 5131 y 5133 anuladas, y
 `Cliente Demo 36` a `Canadá`), rehechos a mano a partir del reporte anterior. No se copió nada de AWS.
 
-**Actualizado con los precios nuevos** ([fuentes](../investigacion-precios.md)). Cambiaron solo los montos, y un cliente pasó de
-"estable" a "sube". Las cifras en tallos y facturas son las mismas.
+**Actualizado con los precios nuevos** ([fuentes](../investigacion-precios.md)). Cambiaron solo los montos, y hay un cliente más en
+"sube". Las cifras en tallos y facturas son las mismas.
 
 ## 1. Cifras de control
 

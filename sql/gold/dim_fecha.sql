@@ -1,7 +1,8 @@
 -- ¿Qué día, mes y año es, y cae en la temporada de San Valentín? Una fila por día, en años completos.
 with limites as (
   select min(fecha) as primera, max(fecha) as ultima
-  from (select fecha from silver_facturas union all select fecha from silver_recepciones)
+  from (select fecha from silver_facturas union all select fecha from silver_recepciones
+        union all select fecha_pedido from silver_pedidos union all select fecha_despacho from silver_pedidos)
 ),
 dias as (
   select explode(sequence(make_date(year(primera), 1, 1), make_date(year(ultima), 12, 31))) as fecha

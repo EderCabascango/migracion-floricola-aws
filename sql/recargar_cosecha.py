@@ -75,21 +75,26 @@ def comando_servidor(perfil=None):
             *(["--profile", perfil] if perfil else [])]
 
 
-def main():
+def conectar(perfil=None):
+    """Conexion cifrada a floricola-db. Pide la clave sin mostrarla."""
     import psycopg2   # aqui, para que las pruebas no lo necesiten
 
-    opciones = argparse.ArgumentParser()
-    opciones.add_argument("--perfil", help="perfil del CLI; en CloudShell no hace falta")
-    perfil = opciones.parse_args().perfil
-    carpeta = RAIZ / "salida" / "csv"
     servidor = subprocess.run(comando_servidor(perfil), capture_output=True, text=True, check=True).stdout.strip()
     con = psycopg2.connect(host=servidor, dbname="floricola", user="postgres", sslmode="require", connect_timeout=15,
                            password=getpass.getpass("Clave de floricola-db (no se vera al escribir): "))
+    if not con.info.ssl_in_use:
+        con.close()
+        raise RuntimeError("la conexion no usa SSL")
+    print("Conexion cifrada:", con.info.ssl_attribute("protocol"))
+    return con
+
+
+def main():
+    opciones = argparse.ArgumentParser()
+    opciones.add_argument("--perfil", help="perfil del CLI; en CloudShell no hace falta")
+    con = conectar(opciones.parse_args().perfil)
     try:
-        if not con.info.ssl_in_use:
-            raise RuntimeError("la conexion no usa SSL")
-        print("Conexion cifrada:", con.info.ssl_attribute("protocol"))
-        recargar(con, carpeta)
+        recargar(con, RAIZ / "salida" / "csv")
     finally:
         con.close()
 
