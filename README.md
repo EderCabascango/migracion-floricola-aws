@@ -58,8 +58,8 @@ Una fase empieza cuando la anterior cumple su criterio de salida.
 | --- | --- | --- | --- |
 | 0. Base del proyecto | Repositorio y pruebas | Pruebas en verde en local | Hecha |
 | 1. Ingesta y silver | Bronze y silver en AWS | Las 16 tablas cuadran en AWS y se consultan en Athena | Hecha |
-| 2. Gold y métricas | Hechos, dimensiones y diccionario de métricas | Cada pregunta del negocio se responde con una consulta | Hecha ([reporte](docs/reportes/fase2-gold-aws.md)); falta repetir el CDC sin cambios nuevos |
-| 3. Conciliación y SQL | Origen contra destino y consultas avanzadas | Toda diferencia está explicada | Pendiente |
+| 2. Gold y métricas | Hechos, dimensiones y diccionario de métricas | Cada pregunta del negocio se responde con una consulta | Hecha, con una comprobación pendiente: la segunda corrida del CDC, que debe cargar 0 ([reporte](docs/reportes/fase2-gold-aws.md)) |
+| 3. Conciliación y SQL | Origen contra destino y consultas avanzadas | Toda diferencia está explicada | Pendiente; empieza con la segunda corrida del CDC |
 | 4. Operación | Horario, reintentos, alertas, MERGE incremental | Un fallo provocado avisa; repetir la corrida no duplica | Pendiente |
 | 5. Reproducible | Infraestructura como código y pruebas automáticas | El entorno se crea y se borra desde el repositorio | Pendiente |
 | 6. Plantilla y tablero | Configuración por finca y tablero | Una segunda finca sintética entra cambiando solo la configuración | Pendiente |
@@ -67,7 +67,8 @@ Una fase empieza cuando la anterior cumple su criterio de salida.
 
 ## Lo que todavía no está probado
 
-- `glue/cdc_a_bronze.py`: cargó 30 511 cambios reales en AWS. Falta comprobar que una segunda corrida con este código carga 0.
+- `glue/cdc_a_bronze.py`: cargó 30 511 cambios reales en AWS. **Pendiente:** comprobar que una segunda
+  corrida carga 0. Se hace al inicio de la fase 3, cuando la base esté encendida para la conciliación.
 - `glue/silver.py`: la cuarentena con filas malas y `--duplicados apartar` solo están probados en Docker.
 - Las pruebas usan Spark 4.3 con Parquet; Glue 6.0 usa Spark 4.1.1 con Iceberg. Esa diferencia ocultó un error de gold que solo
   apareció en AWS (ya corregido y con prueba).

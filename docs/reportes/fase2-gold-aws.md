@@ -94,7 +94,7 @@ Glue: $0.14, a $0.44 por DPU-hora. La base estuvo encendida 34 minutos: cerca de
 
 - **Segunda corrida del CDC (debe cargar 0).** Se intentó 4 segundos después de la primera y Glue la rechazó porque todavía no
   la había liberado (`ConcurrentRunsExceededException`). No contó como corrida ni cambió datos. La base ya se estaba apagando;
-  repetirla exige encenderla otra vez.
+  repetirla exige encenderla otra vez. Wladimir decidió hacerla al inicio de la fase 3.
 - Volver atrás los precios en AWS: solo en el ensayo local.
 - La cuarentena de silver con filas malas: solo en Docker. Hoy tiene 0 filas.
 - La salida completa del UPDATE no se guardó; se verificó por sus efectos en Athena.
