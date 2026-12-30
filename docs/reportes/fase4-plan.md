@@ -1,6 +1,7 @@
 # Fase 4, entrega A: orquestación, reintentos y alertas (plan)
 
 30 de diciembre de 2026. Región us-east-2. Datos sintéticos. **Nada de esto está creado en AWS.** Es código, pruebas y un plan para auditar.
+Wladimir aceptó las decisiones 1 a 6 y cambió la 7: límite de 10 % en cuarentena.
 MERGE incremental es la entrega B y no se empezó.
 
 ## 1. Cómo funciona
@@ -45,6 +46,8 @@ Archivos: definición en [infra/proceso.asl.json](../../infra/proceso.asl.json),
 - **Mira el estado, no los avisos.** Hay Excel pendiente si algún CSV es más nuevo que el último arranque de silver. Silver siempre lee todos los CSV.
   - *Varios juntos:* el primero arranca la corrida, que espera 2 minutos. Los demás ven que hay una en curso y no hacen nada. Silver los lee todos.
   - *Uno a mitad:* cuando la corrida termina, la función vuelve a mirar, ve un CSV más nuevo que silver y arranca otra.
+- **Si AWS rechaza el arranque**, el turno queda a nombre de una corrida que no existe. La función lo comprueba en Step Functions: si la corrida no
+  existe, nadie intentó procesar ese Excel, y lo arranca el siguiente aviso o el barrido. Si existe y falló, no insiste.
 - **Pedido manual o del horario durante otra corrida:** queda anotado y arranca al terminar.
 - **Arranque por fuera**, por ejemplo desde la consola: el primer paso comprueba el turno y la corrida se detiene sin tocar nada.
 
@@ -56,7 +59,7 @@ Glue devuelve siempre el mismo código de error, así que se distingue por el me
 
 | Tipo | Ejemplos | Qué hace |
 | --- | --- | --- |
-| De datos o de configuración | "No cuadra", "Gold no se escribio", "diferencias sin explicar", columnas distintas, falta un permiso | Avisa. No reintenta |
+| De datos o de configuración | "No cuadra", "Cuarentena sobre el limite", "Llego sin filas", "Gold no se escribio", "diferencias sin explicar", columnas distintas, falta un permiso | Avisa. No reintenta |
 | Temporal | Sin conexión con la base, Glue no liberó el job, AWS saturado, Glue perdió una máquina | Espera 1 minuto y repite el paso, una vez |
 | Tiempo agotado o no reconocido | Cualquier otro | Avisa. No reintenta: primero hay que entenderlo |
 
@@ -64,6 +67,29 @@ Glue devuelve siempre el mismo código de error, así que se distingue por el me
 - **Un caso especial:** "entraron N filas y los archivos vigentes tienen M" se trata como temporal. Silver lee los Excel dos veces, y un archivo que
   llega entre las dos lecturas produce ese error. Si se repite, avisa.
 - Una prueba comprueba que esos textos siguen existiendo en `glue/`.
+
+### Límite de 10 % en cuarentena
+
+| Filas en cuarentena | Qué pasa |
+| --- | --- |
+| Ninguna | Sigue, sin correo |
+| Hasta 10 %, incluido el 10 % justo | Sigue con las buenas y avisa |
+| Más de 10 % en una tabla o en un archivo Excel | Se detiene, avisa y no reintenta. Gold no arranca |
+| 0 filas leídas en una tabla o en un archivo Excel vigente | Se detiene, igual que arriba |
+
+- **Se mira cada tabla y cada archivo Excel**, nunca el total. Un archivo de 1 fila dañada detiene el proceso aunque los demás tengan miles buenas.
+- **Con 0 filas no hay porcentaje.** Propongo detenerse, porque seguir publicaría una tabla vacía o borraría lo que un Excel anterior ya había traído.
+- El límite está en `config/negocio.json` (`cuarentena.limite`). Un valor fuera de 0 a 1, como `10`, también detiene el proceso: apagaría el control.
+- El log dice qué tabla o archivo pasó el límite, con sus cifras. El correo dice cuántas filas por tabla y por motivo, y no nombra el archivo.
+- Una fila cuenta si está en cuarentena por cualquier motivo, también porque su padre lo está: muchos clientes malos arrastran sus facturas.
+
+**Orden de escritura de silver.** Antes escribía las tablas y después controlaba. Ahora:
+
+1. Lee, unifica y aplica las reglas, sin escribir.
+2. Comprueba que haya filas y que los Excel hayan entrado completos. Si falla aquí, no escribe nada.
+3. Escribe solo `cuarentena` y `calidad`, para que se vea qué pasó.
+4. Comprueba "No cuadra" y el límite. Si falla, termina: las demás tablas quedan como estaban.
+5. Escribe las tablas, los mapas y los avisos.
 
 ### La base se apaga siempre
 
@@ -91,6 +117,7 @@ sin corrida. Si todo sale bien, no llega nada. Ejemplo real de las pruebas:
 
 - **Sin datos de clientes:** el mensaje original del error nunca viaja, solo una frase fija. Tampoco el nombre del Excel rechazado.
 - El asunto va sin tildes porque SNS no las admite.
+- El correo de cuarentena dice cuántas filas por tabla y por motivo, por ejemplo `excel_cosecha: 2 por fecha_ilegible`. Nunca el contenido.
 - Mientras haya filas en cuarentena, cada corrida vuelve a avisar.
 - Si falla la propia función que avisa, o `excel-a-csv`, avisa una alarma de CloudWatch. Ese correo llega en inglés.
 
@@ -177,7 +204,8 @@ Se corren en Git Bash, con `AWS_PROFILE=floricola`. Borrar no toca los jobs, los
 | 4 | Espera para juntar Excel | 2 minutos | Más tiempo junta más archivos y demora el resultado |
 | 5 | Turno | Un archivo en S3 con escritura condicional | Tabla de DynamoDB: otro recurso para lo mismo. Reservar la función a una sola ejecución no se puede: la cuenta admite 10 en total |
 | 6 | Copia `auditoria/origen/` si la conciliación falla | Se conserva para investigar. La siguiente corrida la reemplaza | Borrarla siempre: no quedan datos de más, pero hay que encender la base para investigar |
-| 7 | Cuarentena o países por revisar | Avisar y seguir con gold, como hoy | Detener el proceso |
+| 7 | Filas en cuarentena (**decidido por Wladimir**) | Hasta 10 % por tabla y por archivo: sigue y avisa. Más: se detiene | La propuesta original era avisar y seguir siempre |
+| 8 | 0 filas leídas en una tabla o archivo (**por confirmar**) | Detenerse | Seguir y avisar. Sirve si una tabla puede estar vacía de verdad, por ejemplo una finca nueva sin devoluciones |
 
 **La decisión 2 tiene una consecuencia:** si enciendes la base a mano, el barrido la apaga en menos de una hora, salvo que lo deshabilites antes.
 
@@ -185,30 +213,54 @@ Se corren en Git Bash, con `AWS_PROFILE=floricola`. Borrar no toca los jobs, los
 
 - **Un AWS de mentira** ([tests/mundo.py](../../tests/mundo.py)) ejecuta la definición real con el código real de la función: orden, reintentos, apagado
   en cada fallo, Excel juntos y a mitad, pedidos en espera, dos llamadas que compiten, barrido y correos.
+- **Límite de 10 %** ([tests/test_limite_silver.py](../../tests/test_limite_silver.py)): 5 %, justo 10 % y 15 %; un archivo de 1 fila dañada; una tabla de la base;
+  0 filas; y que silver no cambia ni un archivo al detenerse, por el límite o por "No cuadra".
+- **Resultados iguales:** el silver anterior y el nuevo corrieron sobre los mismos datos y dieron las mismas filas en todas las tablas.
+- **Arranque rechazado por AWS:** el Excel se procesa después. La misma prueba falla con el código anterior.
 - **Políticas:** acciones y recursos exactos. Los 5 jobs de la definición son los 5 del permiso.
 - **Despliegue:** crear, repetir y borrar con un `aws` de mentira. El aviso del bucket que ya existía queda igual después de crear y de borrar.
 - **Contra AWS, sin crear nada:** `validate-state-machine-definition` acepta la definición, `test-state` da lo esperado en 5 estados y Access Analyzer no
-  tiene observaciones sobre las 3 políticas. La consulta de cuarentena y países corrió en Athena: hoy da 0 y 0.
+  tiene observaciones sobre las 3 políticas. La consulta de cuarentena por tabla y motivo corrió en Athena: hoy da 0 filas y 0 países por revisar.
 
 ## 8. Plan de la prueba en AWS (falta aprobar)
 
-Tope propuesto: $1. Máximo 3 corridas por job. La base se enciende dos veces, en los pasos 4 y 6.
+Tope propuesto: $1. Máximo 3 corridas por job. La base se enciende dos veces, en los pasos 6 y 8.
 
 | # | Paso | Qué se espera | Costo |
 | --- | --- | --- | --- |
-| 1 | Crear con `orquestacion <correo>` y aceptar la suscripción | Diario deshabilitado. El aviso de `excel-a-csv` sigue. Nada corre | $0 |
-| 2 | **Corrida por Excel:** subir juntos `precios.xlsx` y un Excel de cosecha, los mismos de hoy, con la fecha de carga del día | Una sola corrida: silver y gold. Mismas cifras que hoy, porque silver usa solo la última carga de cada archivo. Sin correo y sin encender la base | $0.07 |
-| 3 | **Excel rechazado:** subir un `.xlsx` de prueba con otras columnas | Correo. No arranca ninguna corrida. El archivo queda en `cuarentena/excel/` | $0 |
-| 4 | **Fallo a propósito:** guardar `control/cdc_ultimo.txt` (hoy 30515), poner el texto `prueba` y correr `base` | `cdc-a-bronze` falla antes de leer o escribir datos, no se reintenta, no corre nada más, la base queda en `stopped` y llega el correo | $0.02 |
-| 5 | Restaurar la marca a 30515 y leerla de vuelta | 30515 | $0 |
-| 6 | **Corrida por la base:** `bash infra/correr.sh base` | CDC en 0, base apagada, silver, gold, conciliación con 0 sin explicar, `auditoria/origen/` vacía. Sin correo | $0.13 |
-| 7 | Comparar en Athena las cifras de control y el resumen de la conciliación con los de la fase 3 | Iguales | $0 |
-| | **Total** | | **Unos $0.22** |
+| 1 | Publicar silver: `bash infra/desplegar.sh silver` | Suben `negocio.json` y `silver.py`. Nada corre | $0 |
+| 2 | Crear con `orquestacion <correo>` y aceptar la suscripción | Diario deshabilitado. El aviso de `excel-a-csv` sigue. Nada corre | $0 |
+| 3 | **Corrida por Excel:** subir juntos `precios.xlsx` y un Excel de cosecha, los mismos de hoy, con la fecha de carga del día | Una sola corrida: silver y gold. Mismas cifras que hoy, porque silver usa solo la última carga de cada archivo. Sin correo y sin encender la base | $0.07 |
+| 4 | **Excel rechazado:** subir un `.xlsx` de prueba con otras columnas | Correo. No arranca ninguna corrida. El archivo queda en `cuarentena/excel/` | $0 |
+| 5 | **Límite de 10 %:** subir `prueba_limite.xlsx`, de cosecha, con 10 filas inventadas y 2 malas | Silver se detiene, gold no arranca, las tablas de silver no cambian y llega el correo | $0.05 |
+| 5b | Borrar ese `.xlsx` y su `.csv`, los dos por su ruta exacta | Bronze queda como antes del paso 5 | $0 |
+| 6 | **Fallo a propósito:** guardar `control/cdc_ultimo.txt` (hoy 30515), poner el texto `prueba` y correr `base` | `cdc-a-bronze` falla antes de leer o escribir datos, no se reintenta, no corre nada más, la base queda en `stopped` y llega el correo | $0.02 |
+| 7 | Restaurar la marca a 30515 y leerla de vuelta | 30515 | $0 |
+| 8 | **Corrida por la base:** `bash infra/correr.sh base` | CDC en 0, base apagada, silver, gold, conciliación con 0 sin explicar, `auditoria/origen/` vacía. Sin correo | $0.13 |
+| 9 | Comparar en Athena las cifras de control y el resumen de la conciliación con los de la fase 3 | Iguales | $0 |
+| | **Total** | | **Unos $0.27** |
 
-**Por qué ese fallo no daña datos.** El job lee la marca antes que la base y con un texto no puede seguir. Si alguien olvidara restaurarla, el CDC fallaría
-en cada corrida con su correo; no cargaría nada dos veces. El paso 6 no empieza sin comprobar el 5.
+**Qué cambia al publicar silver.py (paso 1).** Va antes que la orquestación, para que la primera corrida ya use el límite.
 
-**Si algo sale mal:** `orquestacion-borrar` deja AWS como hoy, y la base se apaga a mano:
+- El job `bronze-a-silver` sigue con el mismo nombre, rol, tamaño y argumentos. Cambia el código que ejecuta.
+- El archivo de configuración sube antes que el código. El silver anterior y gold ignoran la opción nueva, así que no hay un momento en que falle.
+- Las tablas conservan sus columnas y sus datos. Hoy hay 0 filas en cuarentena, así que el límite no detiene nada.
+- Para volver atrás se publica otra vez el `silver.py` de `main`.
+
+**¿Conviene probar el 10 % en AWS? Propongo que sí**, en el paso 5. Es la única forma de ver juntos el control en Glue, el mensaje que devuelve, su
+clasificación y el correo, y cuesta $0.05.
+
+- *Que no cambió silver* se comprueba comparando en Athena la última versión de Iceberg de cada tabla, antes y después.
+- *No deja datos malos:* las filas nunca entran a silver ni a gold. `cuarentena` y `calidad` las muestran hasta el paso 8, que las reescribe limpias.
+- *Lo que sí queda:* las 2 filas inventadas siguen en los archivos de versiones anteriores de la tabla `cuarentena`, que Iceberg conserva.
+- **El paso 5b no se puede saltar.** Con ese Excel en bronze, toda corrida se detendría. Es un borrado: aprobar esta prueba incluye aprobar esos dos archivos.
+- *Con este paso silver corre 3 veces*, que es el máximo. Si una falla por algo inesperado, me detengo y aviso.
+- *Alternativa:* no probarlo en AWS y quedarse con las pruebas en Docker. Ahorra $0.05 y el borrado.
+
+**Por qué el fallo del paso 6 no daña datos.** El job lee la marca antes que la base y con un texto no puede seguir. Si alguien olvidara restaurarla, el CDC
+fallaría en cada corrida con su correo; no cargaría nada dos veces. El paso 8 no empieza sin comprobar el 5b y el 7.
+
+**Si algo sale mal:** `orquestacion-borrar` quita la fase 4, se publica el silver de `main` y la base se apaga a mano:
 
     aws rds stop-db-instance --db-instance-identifier floricola-db --region us-east-2 --profile floricola
 
@@ -218,6 +270,10 @@ en cada corrida con su correo; no cargaría nada dos veces. El paso 6 no empieza
 - **6 de enero de 2027, 12:44:** la base se enciende sola. Si la fase 4 todavía no está creada, hay que apagarla a mano. Si se corre la prueba antes, la fecha pasa a 7 días después.
 - **Reintento del CDC:** si el job muriera después de escribir y antes de guardar la marca, repetirlo cargaría esos cambios dos veces. Silver no se altera, porque usa
   el último cambio de cada fila, pero la conciliación lo marcaría. No se corrige aquí.
+- **Filas en blanco al final de un Excel:** si la hoja tiene filas vacías con formato, llegan como filas sin fecha y cuentan como malas. Los Excel de hoy no
+  las tienen. Con el límite, un archivo pequeño así detendría el proceso. No lo cambié porque ignorarlas es una regla de negocio.
+- **Silver no escribe todas sus tablas a la vez.** Ya no puede quedar a medias por un control, pero sí si Glue se cae justo mientras escribe. Repetir la corrida lo
+  arregla: silver se rehace completo desde bronze.
 - **Un Excel que falla a mitad de la conversión** no va a cuarentena. Llega la alarma de CloudWatch, no el correo en español.
 - **Avisos repetidos:** EventBridge puede entregar un evento dos veces. Podría llegar un correo doble; no una corrida doble.
 - `desplegar.sh lambda`, la opción anterior para `excel-a-csv`, usa `zip`, que no está en la PC. Lo nuevo no lo necesita.

@@ -111,7 +111,9 @@ class Mundo:
         self.enciende = self.apaga = True              # False: se queda a medias para siempre
         self.fallos = {}                               # paso: lista de mensajes; cada uno hace fallar una corrida
         self.pasos, self.correos, self.corridas = [], [], {}
-        self.silver, self.conteos = [], (0, 0)
+        self.silver, self.cuarentena, self.sin_pais = [], [], 0      # cuarentena: (tabla, motivo, filas)
+        self.rechazos_de_arranque = 0                  # cuantas veces falla start_execution
+        self.athena = "SUCCEEDED"
         self.durante = {}                              # job: funcion que se ejecuta mientras corre
         self.poner("auditoria/origen/clientes/a.parquet", avisar=False)
         self.poner("auditoria/floricola_auditoria.db/resumen/a.parquet", avisar=False)
@@ -178,9 +180,10 @@ class Mundo:
         return types.SimpleNamespace(publish=publish)
 
     def c_athena(self):
-        fila = lambda: {"ResultSet": {"Rows": [{}, {"Data": [{"VarCharValue": str(c)} for c in self.conteos]}]}}
+        fila = lambda: {"ResultSet": {"Rows": [{"Data": []}] + [{"Data": [{"VarCharValue": str(c)} for c in f]}
+                                                                for f in [("", "", self.sin_pais), *self.cuarentena]]}}
         return types.SimpleNamespace(start_query_execution=lambda **_: {"QueryExecutionId": "q"}, get_query_results=lambda **_: fila(),
-                                     get_query_execution=lambda **_: {"QueryExecution": {"Status": {"State": "SUCCEEDED"}}})
+                                     get_query_execution=lambda **_: {"QueryExecution": {"Status": {"State": self.athena}}})
 
     def c_stepfunctions(self):
         def describir(executionArn):
@@ -190,6 +193,9 @@ class Mundo:
             return {"status": self.corridas[nombre]["estado"]}
 
         def arrancar(stateMachineArn, name, input):
+            if self.rechazos_de_arranque:
+                self.rechazos_de_arranque -= 1
+                raise ClientError("ThrottlingException")
             assert name not in self.corridas
             assert not [c for c, v in self.corridas.items() if v["estado"] == "RUNNING"], "dos corridas a la vez"
             self.corridas[name] = {"estado": "RUNNING", "entrada": json.loads(input), "corrio": False}

@@ -41,14 +41,22 @@ def leer_turno():
     return {"corrida": r["Body"].read().decode(), "etag": r["ETag"], "desde": r["LastModified"]}
 
 
-def en_curso(turno):
+def estado_de(corrida):
+    """Estado de una corrida en Step Functions, o None si nunca arranco."""
     try:
-        arn = MAQUINA.replace(":stateMachine:", ":execution:") + ":" + turno["corrida"]
-        return estados.describe_execution(executionArn=arn)["status"] == "RUNNING"
+        arn = MAQUINA.replace(":stateMachine:", ":execution:") + ":" + corrida
+        return estados.describe_execution(executionArn=arn)["status"]
     except ClientError as e:
         if codigo(e) != "ExecutionDoesNotExist":
             raise
+        return None
+
+
+def en_curso(turno):
+    estado = estado_de(turno["corrida"])
+    if estado is None:
         return (ahora() - turno["desde"]).total_seconds() < 60      # acaba de tomar el turno y aun no figura
+    return estado == "RUNNING"
 
 
 def tomar_turno(corrida, turno):
@@ -75,8 +83,10 @@ def excel_sin_procesar(turno):
     corridas = [r["StartedOn"] for r in glue.get_job_runs(JobName=JOB_SILVER, MaxResults=50)["JobRuns"]]
     if corridas and max(nuevos) <= max(corridas):
         return False
-    # si una corrida de Excel ya lo intento y fallo antes de silver, no se insiste: ya se aviso (>=: S3 guarda segundos enteros)
-    return not (turno and turno["corrida"].startswith("excel-") and turno["desde"] >= max(nuevos))
+    # Si una corrida de Excel ya lo intento y fallo antes de silver, no se insiste: ya se aviso (>=: S3 guarda segundos enteros).
+    # Tener el turno no basta: si AWS rechazo el arranque, la corrida no existe, nadie lo intento y hay que arrancarla
+    intentado = turno and turno["corrida"].startswith("excel-") and turno["desde"] >= max(nuevos)
+    return not (intentado and estado_de(turno["corrida"]))
 
 
 def base_encendida():
@@ -119,12 +129,16 @@ def arrancar(origen):
 
 # ================= 2. Fallos: temporales o de datos =================
 # El mensaje original nunca va en el correo: puede traer valores de una fila. Solo se usa para elegir la frase.
+LIMITE = ("Hay demasiadas filas en cuarentena: una tabla o un archivo Excel supera el límite de config/negocio.json. "
+          "Silver quedó como estaba y gold no arrancó. El log dice cuál.")
 DEFINITIVOS = [
+    (r"Cuarentena sobre el limite", LIMITE),
+    (r"Llego sin filas", "Una tabla o un archivo Excel llegó sin filas. Silver quedó como estaba y gold no arrancó. El log dice cuál."),
     (r"No cuadra", "Silver no cuadra: las filas leídas no coinciden con válidas + cuarentena + unificadas."),
     (r"Gold no se escribio", "Gold encontró datos que no cumplen sus controles y no escribió nada. Sigue la versión anterior."),
     (r"diferencias? sin explicar", "La conciliación encontró diferencias sin explicar entre el origen y el destino."),
     (r"bronze no tiene las mismas columnas", "Una tabla de la base cambió de columnas y bronze no las tiene."),
-    (r"La lista de paises|San Valentin:|mes-dia", "Hay un error en config/negocio.json."),
+    (r"La lista de paises|Limite de cuarentena|San Valentin:|mes-dia", "Hay un error en config/negocio.json."),
     (r"no es de solo lectura", "La sesión con la base no quedó en solo lectura."),
     (r"AccessDenied|not authorized|LAUNCH ERROR.*download", "Falta un permiso de AWS o un archivo del job."),
 ]
@@ -167,6 +181,8 @@ def clasificar(paso, error, corrida, reintentados):
     motivo = definitivo or temporal or DESCONOCIDO
     if temporal and not reintentar:
         motivo += " Se reintentó una vez y volvió a fallar."
+    if definitivo == LIMITE:
+        motivo += detalle_cuarentena()
     if job.get("Id"):
         log = (f"{CONSOLA}/gluestudio/home?region=us-east-2#/job/{paso}/run/{job['Id']}\n"
                f"o CloudWatch, grupo /aws-glue/jobs/error, registro {job['Id']}")
@@ -175,6 +191,38 @@ def clasificar(paso, error, corrida, reintentados):
     return {"paso": paso, "reintentar": reintentar, "reintentados": reintentados + [paso] * reintentar,
             "texto": f"Paso que falló: {NOMBRES.get(paso, paso)}\nMotivo: {motivo}\nHora: {hora()}\nCorrida: {corrida}\nLog: {log}\n\n"
                      "Los pasos siguientes no corrieron."}
+
+
+def contar_datos_por_revisar():
+    """([(tabla, motivo, filas en cuarentena)], clientes con pais por revisar). Solo cuenta: nunca lee el contenido de las filas."""
+    consulta = ("select tabla, motivo, count(*) from floricola_silver.cuarentena group by 1, 2 union all "
+                "select '', '', coalesce(sum(cantidad), 0) from floricola_silver.avisos where aviso = 'clientes_con_pais_por_revisar' "
+                "order by 1, 2")
+    i = athena.start_query_execution(QueryString=consulta, WorkGroup="primary",
+                                     ResultConfiguration={"OutputLocation": f"s3://{CUBO}/athena/"})["QueryExecutionId"]
+    for _ in range(45):
+        estado = athena.get_query_execution(QueryExecutionId=i)["QueryExecution"]["Status"]["State"]
+        if estado not in ("QUEUED", "RUNNING"):
+            break
+        time.sleep(2)
+    if estado != "SUCCEEDED":
+        raise RuntimeError(f"Athena termino en {estado}")
+    filas = [[c.get("VarCharValue", "") for c in f["Data"]] for f in athena.get_query_results(QueryExecutionId=i)["ResultSet"]["Rows"][1:]]
+    return [(t, m, int(n)) for t, m, n in filas if t], sum(int(n) for t, _, n in filas if not t)
+
+
+def por_tabla_y_motivo(cuarentena, maximo=30):
+    lineas = [f"  - {t}: {n} por {m}" for t, m, n in cuarentena]
+    return "\n".join(lineas[:maximo] + [f"  - y {len(lineas) - maximo} motivos más"] * (len(lineas) > maximo))
+
+
+def detalle_cuarentena():
+    """Para el correo del limite. Si no se puede contar, el correo sale igual."""
+    try:
+        return "\nFilas en cuarentena, por tabla y motivo:\n" + por_tabla_y_motivo(contar_datos_por_revisar()[0])
+    except Exception as e:
+        print(f"No se pudo contar la cuarentena: {type(e).__name__}")
+        return "\nEl detalle está en Athena: floricola_silver.cuarentena"
 
 
 # ================= 3. Correos =================
@@ -220,28 +268,17 @@ def comprobar_turno(corrida):
 
 def revisar_silver(corrida):
     """Avisa si silver aparto filas o si hay paises por revisar. Solo cuenta: el correo no lleva datos."""
-    consulta = ("select (select count(*) from floricola_silver.cuarentena), (select coalesce(sum(cantidad), 0) "
-                "from floricola_silver.avisos where aviso = 'clientes_con_pais_por_revisar')")
-    i = athena.start_query_execution(QueryString=consulta, WorkGroup="primary",
-                                     ResultConfiguration={"OutputLocation": f"s3://{CUBO}/athena/"})["QueryExecutionId"]
-    for _ in range(45):
-        estado = athena.get_query_execution(QueryExecutionId=i)["QueryExecution"]["Status"]["State"]
-        if estado not in ("QUEUED", "RUNNING"):
-            break
-        time.sleep(2)
-    if estado != "SUCCEEDED":
-        raise RuntimeError(f"Athena termino en {estado}")
-    fila = athena.get_query_results(QueryExecutionId=i)["ResultSet"]["Rows"][1]["Data"]
-    cuarentena, sin_pais = (int(c["VarCharValue"]) for c in fila)
+    cuarentena, sin_pais = contar_datos_por_revisar()
+    total = sum(n for _, _, n in cuarentena)
     lineas = []
-    if cuarentena:
-        lineas.append(f"- {cuarentena} filas en cuarentena. Se ven en Athena: floricola_silver.cuarentena")
+    if total:
+        lineas.append(f"- {total} filas en cuarentena, dentro del límite. Se ven en Athena: floricola_silver.cuarentena\n{por_tabla_y_motivo(cuarentena)}")
     if sin_pais:
         lineas.append(f"- {sin_pais} clientes con país por revisar. Se ven en Athena: floricola_silver.avisos")
     if lineas:
         avisar("datos por revisar", "Silver terminó, pero hay datos por revisar:\n" + "\n".join(lineas) +
                f"\n\nHora: {hora()}\nCorrida: {corrida}\nLog: CloudWatch, grupo /aws-glue/jobs/output, job {JOB_SILVER}\n\nEl proceso sigue.")
-    return {"cuarentena": cuarentena, "sin_pais": sin_pais}
+    return {"cuarentena": total, "sin_pais": sin_pais}
 
 
 def borrar_copia():

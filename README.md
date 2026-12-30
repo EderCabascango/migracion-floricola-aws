@@ -34,7 +34,7 @@ las [consultas](sql/consultas), el [diccionario de métricas](docs/metricas.md) 
 | Carpeta | Contenido |
 | --- | --- |
 | generador/ | Datos sintéticos con errores a propósito |
-| config/ | Reglas de negocio (países, San Valentín, umbrales de clientes), diferencias esperadas de la conciliación y precios del generador, con sus [fuentes](docs/investigacion-precios.md) |
+| config/ | Reglas de negocio (países, San Valentín, umbrales de clientes, límite de cuarentena), diferencias esperadas de la conciliación y precios del generador, con sus [fuentes](docs/investigacion-precios.md) |
 | sql/ | Esquema de origen, triggers de CDC, recarga de cosecha, cambio de precios, transformaciones de gold (`gold/`) y consultas del gerente (`consultas/`) |
 | lambda/ | Excel a CSV, con validación de columnas, y la función que arranca el proceso y avisa por correo |
 | glue/ | Carga completa, CDC, silver, gold y conciliación |
@@ -71,6 +71,7 @@ Una fase empieza cuando la anterior cumple su criterio de salida.
 - `glue/silver.py`: la cuarentena con filas malas y `--duplicados apartar` solo están probados en Docker.
 - `glue/origen_a_auditoria.py` y `glue/conciliacion.py`: en AWS corrieron una vez y sin errores. Que detecten un error a propósito solo está probado en Docker.
 - Las pruebas usan Spark 4.1.1 e Iceberg 1.11.0, como Glue 6.0, pero con un catálogo local y no el de Glue.
+- El límite de 10 % en cuarentena y el nuevo orden de escritura de `glue/silver.py`: probados solo en Docker. En AWS sigue la versión anterior.
 - Orquestación y alertas (`infra/proceso.asl.json`, `lambda/operacion`): probadas con un AWS de mentira; no están creadas en AWS.
 - `infra/desplegar.sh`: probado en AWS con `silver`, `gold`, `bronze`, `cdc` y `conciliacion`; falta `lambda`. Los permisos de los roles se aplican
   aparte (`infra/politica-*.json`). No crea la base, el bucket, los roles de los jobs ni `excel-a-csv`.
