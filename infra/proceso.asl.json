@@ -1,0 +1,366 @@
+{
+  "Comment": "Proceso de la floricola. Lo arranca la funcion floricola-operacion. Plan y diagrama: docs/reportes/fase4-plan.md",
+  "StartAt": "Inicio",
+  "TimeoutSeconds": 14400,
+  "States": {
+    "Inicio": {
+      "Type": "Pass",
+      "Assign": {"paso": "", "reintentados": [], "vueltas": 0, "hayFallo": false},
+      "Next": "ComprobarTurno"
+    },
+    "ComprobarTurno": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {"FunctionName": "floricola-operacion", "Payload": {"accion": "turno", "corrida.$": "$$.Execution.Name"}},
+      "TimeoutSeconds": 180,
+      "ResultPath": null,
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException",
+            "Lambda.TooManyRequestsException"
+          ],
+          "IntervalSeconds": 10,
+          "MaxAttempts": 1
+        }
+      ],
+      "Catch": [{"ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "SinTurno"}],
+      "Next": "SegunOrigen",
+      "Comment": "Impide dos corridas a la vez aunque alguien arranque el proceso por otro camino"
+    },
+    "SinTurno": {
+      "Type": "Fail",
+      "Error": "turno",
+      "Cause": "Paso que falló: comprobar el turno\nMotivo: el proceso solo se arranca con infra/correr.sh; así nunca hay dos corridas a la vez.\nNo se tocó ni la base ni los datos."
+    },
+    "SegunOrigen": {
+      "Type": "Choice",
+      "Choices": [
+        {"Variable": "$.origen", "StringEquals": "excel", "Next": "JuntarExcel"},
+        {"Variable": "$.origen", "StringEquals": "base", "Next": "ConsultarBase"},
+        {"Variable": "$.origen", "StringEquals": "apagar", "Next": "PrepararApagado"}
+      ],
+      "Default": "SinTurno"
+    },
+    "JuntarExcel": {
+      "Type": "Wait",
+      "Comment": "Varios Excel subidos juntos entran en una sola corrida",
+      "Seconds": 120,
+      "Next": "Silver"
+    },
+    "ConsultarBase": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::aws-sdk:rds:describeDBInstances",
+      "Parameters": {"DbInstanceIdentifier": "floricola-db"},
+      "ResultSelector": {"estado.$": "$.DbInstances[0].DbInstanceStatus"},
+      "ResultPath": "$.base",
+      "Catch": [
+        {
+          "ErrorEquals": ["States.ALL"],
+          "Assign": {"paso": "encender-base"},
+          "ResultPath": "$.error",
+          "Next": "Clasificar"
+        }
+      ],
+      "Next": "BaseLista"
+    },
+    "BaseLista": {
+      "Type": "Choice",
+      "Choices": [
+        {"Variable": "$.base.estado", "StringEquals": "available", "Next": "CdcABronze"},
+        {"Variable": "$vueltas", "NumericGreaterThanEquals": 40, "Next": "BaseNoEnciende"},
+        {"Variable": "$.base.estado", "StringEquals": "stopped", "Next": "EncenderBase"}
+      ],
+      "Default": "EsperarBase"
+    },
+    "EncenderBase": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::aws-sdk:rds:startDBInstance",
+      "Parameters": {"DbInstanceIdentifier": "floricola-db"},
+      "ResultPath": null,
+      "Catch": [
+        {
+          "ErrorEquals": ["States.ALL"],
+          "Assign": {"paso": "encender-base"},
+          "ResultPath": "$.error",
+          "Next": "Clasificar"
+        }
+      ],
+      "Next": "EsperarBase"
+    },
+    "EsperarBase": {"Type": "Wait", "Seconds": 30, "Assign": {"vueltas.$": "States.MathAdd($vueltas, 1)"}, "Next": "ConsultarBase"},
+    "BaseNoEnciende": {
+      "Type": "Pass",
+      "Result": {"Error": "BaseNoEnciende", "Cause": ""},
+      "ResultPath": "$.error",
+      "Assign": {"paso": "encender-base", "vueltas": 0},
+      "Next": "Clasificar"
+    },
+    "CdcABronze": {
+      "Type": "Task",
+      "Comment": "Job cdc-a-bronze",
+      "Resource": "arn:aws:states:::glue:startJobRun.sync",
+      "Parameters": {"JobName": "cdc-a-bronze"},
+      "TimeoutSeconds": 1200,
+      "ResultPath": null,
+      "Catch": [
+        {
+          "ErrorEquals": ["States.ALL"],
+          "Assign": {"paso": "cdc-a-bronze"},
+          "ResultPath": "$.error",
+          "Next": "Clasificar"
+        }
+      ],
+      "Next": "OrigenAAuditoria"
+    },
+    "OrigenAAuditoria": {
+      "Type": "Task",
+      "Comment": "Job origen-a-auditoria",
+      "Resource": "arn:aws:states:::glue:startJobRun.sync",
+      "Parameters": {"JobName": "origen-a-auditoria"},
+      "TimeoutSeconds": 1200,
+      "ResultPath": null,
+      "Catch": [
+        {
+          "ErrorEquals": ["States.ALL"],
+          "Assign": {"paso": "origen-a-auditoria"},
+          "ResultPath": "$.error",
+          "Next": "Clasificar"
+        }
+      ],
+      "Next": "PrepararApagado"
+    },
+    "PrepararApagado": {"Type": "Pass", "Assign": {"vueltas": 0}, "Next": "ConsultarApagado"},
+    "ConsultarApagado": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::aws-sdk:rds:describeDBInstances",
+      "Parameters": {"DbInstanceIdentifier": "floricola-db"},
+      "ResultSelector": {"estado.$": "$.DbInstances[0].DbInstanceStatus"},
+      "ResultPath": "$.base",
+      "Catch": [{"ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "EsperarApagado"}],
+      "Next": "Apagada"
+    },
+    "Apagada": {
+      "Type": "Choice",
+      "Choices": [
+        {"Variable": "$.base.estado", "StringEquals": "stopped", "Next": "DespuesDeApagar"},
+        {"Variable": "$.base.estado", "StringEquals": "available", "Next": "ApagarBase"}
+      ],
+      "Default": "EsperarApagado"
+    },
+    "ApagarBase": {
+      "Type": "Task",
+      "Comment": "Si el pedido falla no se rinde: vuelve a preguntar cada 30 segundos, hasta 30 minutos",
+      "Resource": "arn:aws:states:::aws-sdk:rds:stopDBInstance",
+      "Parameters": {"DbInstanceIdentifier": "floricola-db"},
+      "ResultPath": null,
+      "Catch": [{"ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "EsperarApagado"}],
+      "Next": "EsperarApagado"
+    },
+    "EsperarApagado": {"Type": "Wait", "Seconds": 30, "Assign": {"vueltas.$": "States.MathAdd($vueltas, 1)"}, "Next": "ApagadoAgotado"},
+    "ApagadoAgotado": {
+      "Type": "Choice",
+      "Comment": "Tambien pone limite cuando ni siquiera se puede consultar la base",
+      "Choices": [{"Variable": "$vueltas", "NumericGreaterThanEquals": 60, "Next": "BaseSinApagar"}],
+      "Default": "ConsultarApagado"
+    },
+    "BaseSinApagar": {
+      "Type": "Fail",
+      "Error": "apagar-base",
+      "Cause": "Paso que falló: apagar la base\nMotivo: floricola-db no quedó apagada en 30 minutos. PUEDE SEGUIR ENCENDIDA Y COBRANDO.\nQué hacer: revisarla en la consola de RDS. El barrido de cada hora lo vuelve a intentar.\nLog: Step Functions, proceso floricola-proceso"
+    },
+    "DespuesDeApagar": {
+      "Type": "Choice",
+      "Choices": [
+        {"Variable": "$hayFallo", "BooleanEquals": true, "Next": "Fallar"},
+        {"Variable": "$.origen", "StringEquals": "apagar", "Next": "AvisarApagado"}
+      ],
+      "Default": "Silver"
+    },
+    "AvisarApagado": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "floricola-operacion",
+        "Payload": {"accion": "avisar-apagado", "corrida.$": "$$.Execution.Name"}
+      },
+      "TimeoutSeconds": 180,
+      "ResultPath": null,
+      "Catch": [
+        {
+          "ErrorEquals": ["States.ALL"],
+          "Assign": {"paso": "avisar-apagado"},
+          "ResultPath": "$.error",
+          "Next": "Clasificar"
+        }
+      ],
+      "Next": "Fin"
+    },
+    "Silver": {
+      "Type": "Task",
+      "Comment": "Job bronze-a-silver",
+      "Resource": "arn:aws:states:::glue:startJobRun.sync",
+      "Parameters": {"JobName": "bronze-a-silver"},
+      "TimeoutSeconds": 1200,
+      "ResultPath": null,
+      "Catch": [
+        {
+          "ErrorEquals": ["States.ALL"],
+          "Assign": {"paso": "bronze-a-silver"},
+          "ResultPath": "$.error",
+          "Next": "Clasificar"
+        }
+      ],
+      "Next": "RevisarSilver"
+    },
+    "RevisarSilver": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "floricola-operacion",
+        "Payload": {"accion": "revisar-silver", "corrida.$": "$$.Execution.Name"}
+      },
+      "TimeoutSeconds": 180,
+      "ResultPath": null,
+      "Catch": [
+        {
+          "ErrorEquals": ["States.ALL"],
+          "Assign": {"paso": "revisar-silver"},
+          "ResultPath": "$.error",
+          "Next": "Clasificar"
+        }
+      ],
+      "Next": "Gold"
+    },
+    "Gold": {
+      "Type": "Task",
+      "Comment": "Job silver-a-gold",
+      "Resource": "arn:aws:states:::glue:startJobRun.sync",
+      "Parameters": {"JobName": "silver-a-gold"},
+      "TimeoutSeconds": 1200,
+      "ResultPath": null,
+      "Catch": [
+        {
+          "ErrorEquals": ["States.ALL"],
+          "Assign": {"paso": "silver-a-gold"},
+          "ResultPath": "$.error",
+          "Next": "Clasificar"
+        }
+      ],
+      "Next": "HayQueConciliar"
+    },
+    "HayQueConciliar": {
+      "Type": "Choice",
+      "Choices": [{"Variable": "$.origen", "StringEquals": "base", "Next": "Conciliacion"}],
+      "Default": "Fin"
+    },
+    "Conciliacion": {
+      "Type": "Task",
+      "Comment": "Job conciliacion",
+      "Resource": "arn:aws:states:::glue:startJobRun.sync",
+      "Parameters": {"JobName": "conciliacion"},
+      "TimeoutSeconds": 1200,
+      "ResultPath": null,
+      "Catch": [
+        {
+          "ErrorEquals": ["States.ALL"],
+          "Assign": {"paso": "conciliacion"},
+          "ResultPath": "$.error",
+          "Next": "Clasificar"
+        }
+      ],
+      "Next": "BorrarCopia"
+    },
+    "BorrarCopia": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {"FunctionName": "floricola-operacion", "Payload": {"accion": "borrar-copia"}},
+      "TimeoutSeconds": 180,
+      "ResultPath": null,
+      "Catch": [
+        {
+          "ErrorEquals": ["States.ALL"],
+          "Assign": {"paso": "borrar-copia"},
+          "ResultPath": "$.error",
+          "Next": "Clasificar"
+        }
+      ],
+      "Next": "Fin"
+    },
+    "Fin": {"Type": "Succeed"},
+    "Clasificar": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "floricola-operacion",
+        "Payload": {
+          "accion": "clasificar",
+          "paso.$": "$paso",
+          "error.$": "$.error",
+          "corrida.$": "$$.Execution.Name",
+          "reintentados.$": "$reintentados"
+        }
+      },
+      "TimeoutSeconds": 180,
+      "ResultSelector": {"r.$": "$.Payload"},
+      "ResultPath": "$.fallo",
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException",
+            "Lambda.TooManyRequestsException"
+          ],
+          "IntervalSeconds": 10,
+          "MaxAttempts": 1
+        }
+      ],
+      "Catch": [{"ErrorEquals": ["States.ALL"], "ResultPath": null, "Next": "SinClasificar"}],
+      "Next": "Reintentar"
+    },
+    "SinClasificar": {
+      "Type": "Pass",
+      "Result": {
+        "r": {
+          "paso": "desconocido",
+          "reintentar": false,
+          "texto": "Paso que falló: no se pudo identificar\nMotivo: también falló la función que clasifica los errores.\nLog: Step Functions, proceso floricola-proceso"
+        }
+      },
+      "ResultPath": "$.fallo",
+      "Next": "MarcarFallo"
+    },
+    "Reintentar": {
+      "Type": "Choice",
+      "Choices": [{"Variable": "$.fallo.r.reintentar", "BooleanEquals": true, "Next": "EsperarReintento"}],
+      "Default": "MarcarFallo"
+    },
+    "EsperarReintento": {"Type": "Wait", "Seconds": 60, "Assign": {"reintentados.$": "$.fallo.r.reintentados"}, "Next": "VolverAlPaso"},
+    "VolverAlPaso": {
+      "Type": "Choice",
+      "Choices": [
+        {"Variable": "$paso", "StringEquals": "encender-base", "Next": "ConsultarBase"},
+        {"Variable": "$paso", "StringEquals": "cdc-a-bronze", "Next": "CdcABronze"},
+        {"Variable": "$paso", "StringEquals": "origen-a-auditoria", "Next": "OrigenAAuditoria"},
+        {"Variable": "$paso", "StringEquals": "bronze-a-silver", "Next": "Silver"},
+        {"Variable": "$paso", "StringEquals": "revisar-silver", "Next": "RevisarSilver"},
+        {"Variable": "$paso", "StringEquals": "silver-a-gold", "Next": "Gold"},
+        {"Variable": "$paso", "StringEquals": "conciliacion", "Next": "Conciliacion"},
+        {"Variable": "$paso", "StringEquals": "borrar-copia", "Next": "BorrarCopia"},
+        {"Variable": "$paso", "StringEquals": "avisar-apagado", "Next": "AvisarApagado"}
+      ],
+      "Default": "MarcarFallo"
+    },
+    "MarcarFallo": {"Type": "Pass", "Assign": {"hayFallo": true}, "Next": "UsaLaBase"},
+    "UsaLaBase": {
+      "Type": "Choice",
+      "Comment": "La corrida de Excel no toca la base; las demas la dejan apagada antes de terminar",
+      "Choices": [{"Variable": "$.origen", "StringEquals": "excel", "Next": "Fallar"}],
+      "Default": "PrepararApagado"
+    },
+    "Fallar": {"Type": "Fail", "ErrorPath": "$.fallo.r.paso", "CausePath": "$.fallo.r.texto"}
+  }
+}

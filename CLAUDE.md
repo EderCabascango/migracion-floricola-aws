@@ -10,7 +10,7 @@ Simulación con datos sintéticos de la migración de una florícola a AWS. El p
 - Región: us-east-2. Perfil del CLI: `floricola`. Sesión con `aws login`; nunca crear ni guardar llaves de acceso.
 - Plan gratuito: no usar "Upgrade plan" ni activar funciones avanzadas.
 - Pedir aprobación antes de: crear un recurso nuevo que consuma créditos, encender la base RDS, cambiar permisos (IAM o grupos de seguridad) o borrar cualquier cosa.
-- Decir siempre el costo estimado y cómo se apaga.
+- Decir siempre el costo estimado y cómo se apaga. Glue 6.0 en us-east-2: $0.308 por DPU-hora (lista de precios de AWS, 30 de diciembre de 2026).
 - No repetir un job que falla sin entender antes el error. Máximo 3 corridas por tarea.
 
 ## Código
