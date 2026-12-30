@@ -1,8 +1,12 @@
 """Mision 2: datos SINTETICOS de una floricola, con errores a proposito.
 Uso: pip install openpyxl ; python generar.py"""
-import bisect, csv, random, uuid, datetime as dt, pathlib
+import bisect, csv, json, random, uuid, datetime as dt, pathlib
 from openpyxl import Workbook
 random.seed(42)
+CONFIG = pathlib.Path(__file__).resolve().parents[1] / "config"
+PRECIOS = json.loads((CONFIG / "precios.json").read_text(encoding="utf-8"))
+SAN_VALENTIN = json.loads((CONFIG / "negocio.json").read_text(encoding="utf-8"))["san_valentin"]
+VENTANAS = {"san_valentin": [SAN_VALENTIN["inicio"], SAN_VALENTIN["fin"]], **PRECIOS["ventanas"]}
 D = dt.date; td = dt.timedelta
 out = pathlib.Path("salida"); (out/"csv").mkdir(parents=True, exist_ok=True); (out/"excel").mkdir(exist_ok=True)
 nid = lambda: str(uuid.UUID(int=random.getrandbits(128), version=4))
@@ -109,9 +113,24 @@ while f <= FIN:
                 if rech: random.choice(motivos); nid()
     f += td(days=1)
 
+# ---------- precios (fuentes en docs/investigacion-precios.md) ----------
+def epoca(f):
+    return next((e for e, (ini, fin) in VENTANAS.items() if ini <= f.strftime("%m-%d") <= fin), "no_festivo")
+def precio_objetivo(f):
+    """Precio promedio por tallo de la epoca, llevado al anio. Fuera de fiestas, con el indice del mes."""
+    e = epoca(f)
+    mes = PRECIOS["indice_mes_no_festivo"][str(f.month)] if e == "no_festivo" else 1
+    return PRECIOS["precio_epoca"][e] * PRECIOS["factor_anio"][str(f.year)] * mes
+def relativo(vid, largo):
+    """Cuanto vale un tallo segun largo y variedad, frente a Freedom de 60 cm."""
+    return PRECIOS["factor_largo"][str(largo)] * PRECIOS["factor_variedad"][nombre_de[canonica(vid)]]
+canonica = lambda vid: igual[vid]["id"] if vid in igual else vid
+nombre_de = {x["id"]: x["nombre"] for x in var}
+
 # ---------- pedidos y facturas ----------
-base = {40:.22, 50:.28, 60:.34, 70:.42}
+# Primero se arman las ventas sin precio; el precio necesita el promedio de toda la epoca (se pone mas abajo).
 f, nped, nfac = INICIO, 0, 0
+por_poner, facturadas = [], {}   # (fecha, linea de pedido, ruido) / factura: (cabecera, [(linea, linea de pedido)])
 while f <= FIN:
     activos = [c for c in originales if alta[c["id"]] <= f]
     pesos = [peso[c["id"]] * (max(.1, 1-f.month/12) if f.year==2026 and c["id"] in caen else 1)
@@ -127,25 +146,41 @@ while f <= FIN:
         grande = min(4.0, peso[c["id"]]**.5)
         for _ in range(random.choices((1,2,3,4,5,6),(30,28,20,12,6,4))[0]):
             p = random.choices(prods, [gusto(x,f) for x in prods])[0]; bon = max(2, int(random.lognormvariate(2.6,.6)*grande*.7))
-            precio = round(base[p["largo_cm"]]*random.uniform(.9,1.1)*(1+(temporada(f)-1)*.22) * {2024:1.0,2025:1.02,2026:1.0}[f.year] * (.97 if f >= ARANCEL else 1), 4)
+            # variacion por venta: es ruido de simulacion, no un dato
+            ruido = random.uniform(1-PRECIOS["ruido_por_venta"], 1+PRECIOS["ruido_por_venta"])
             vid = p["variedad_id"]
             malas = [k for k,b in igual.items() if b["id"]==vid]
             if malas and random.random() < .08: vid = malas[0]
-            fila("pedido_lineas", id=nid(), empresa_id=EMP, pedido_id=ped["id"], producto_id=p["id"], variedad_id=vid, largo_cm=p["largo_cm"], tallos_por_bonche=25, bonches=bon, precio_tallo=precio)
-            lineas.append((vid, p["largo_cm"], bon*25, precio))
+            pl = fila("pedido_lineas", id=nid(), empresa_id=EMP, pedido_id=ped["id"], producto_id=p["id"], variedad_id=vid, largo_cm=p["largo_cm"], tallos_por_bonche=25, bonches=bon, precio_tallo=None)
+            lineas.append((vid, p["largo_cm"], bon*25, pl))
+            por_poner.append((f, pl, ruido))
         nfac += 1
-        bases = [round(q*pr,2) for _,_,q,pr in lineas]; total = round(sum(bases),2)
         fac = fila("facturas", id=nid(), empresa_id=EMP, secuencial=nfac, numero=f"001-001-{nfac:09}", cliente_id=cid, fecha=f, fecha_vencimiento=f+td(days=30),
-            subtotal=total, iva=0, total=total, estado="anulada" if anul else "emitida", anulado_en=f"{f} 09:00:00" if anul else None, modificado_en=f"{f} 18:00:00")
-        for (vid,largo,q,pr), b in zip(lineas, bases):
-            fila("factura_lineas", id=nid(), empresa_id=EMP, factura_id=fac["id"], rubro="flor", variedad_id=vid, largo_cm=largo, cantidad=q, precio_unitario=pr, base=b, iva=0)
+            subtotal=None, iva=0, total=None, estado="anulada" if anul else "emitida", anulado_en=f"{f} 09:00:00" if anul else None, modificado_en=f"{f} 18:00:00")
+        for vid, largo, q, pl in lineas:
+            fl = fila("factura_lineas", id=nid(), empresa_id=EMP, factura_id=fac["id"], rubro="flor", variedad_id=vid, largo_cm=largo, cantidad=q, precio_unitario=None, base=None, iva=0)
+            facturadas.setdefault(fac["id"], (fac, []))[1].append((fl, pl))
     f += td(days=1)
+
+# Precio de cada linea. El dato de la tesis es un promedio sin largo ni variedad: se divide para el promedio ponderado
+# de esos factores en la epoca y anio (facturas emitidas), y asi el promedio vendido vuelve a dar el valor de la tesis.
+sumas = {}
+for fac, pares in facturadas.values():
+    if fac["estado"] == "emitida":
+        for fl, _ in pares:
+            t = sumas.setdefault((fac["fecha"].year, epoca(fac["fecha"])), [0, 0])
+            t[0] += fl["cantidad"]*relativo(fl["variedad_id"], fl["largo_cm"]); t[1] += fl["cantidad"]
+norma = {k: a/b for k, (a, b) in sumas.items()}
+for f, pl, ruido in por_poner:
+    pl["precio_tallo"] = round(precio_objetivo(f) * relativo(pl["variedad_id"], pl["largo_cm"]) / norma[(f.year, epoca(f))] * ruido, 4)
+for fac, pares in facturadas.values():
+    for fl, pl in pares:
+        fl["precio_unitario"] = pl["precio_tallo"]; fl["base"] = round(fl["cantidad"]*fl["precio_unitario"], 2)
+    fac["subtotal"] = fac["total"] = round(sum(fl["base"] for fl, _ in pares), 2)
 
 # ---------- cosecha: la finca cosecha lo que vende ----------
 # Cada venta (factura emitida) sale de cosecha de los 7 dias previos, contando el mismo dia.
 # Se asigna cada venta a un dia de cosecha; luego se arman las lineas con un sobrante de 0 a 12 %.
-canonica = lambda vid: igual[vid]["id"] if vid in igual else vid
-nombre_de = {x["id"]: x["nombre"] for x in var}
 factura_de = {x["id"]: x for x in T["facturas"]}
 ventas = {}
 for fl in T["factura_lineas"]:
@@ -210,5 +245,9 @@ def excel(archivo, cab, filas):
 for anio in (2024,2025,2026):
     excel(f"cosecha_{anio}.xlsx", ["Fecha","Finca","Variedad","Largo","Tallos"], [[fecha(a),b,nombre(c),d,e] for a,b,c,d,e in cosecha if a.year==anio])
     excel(f"mermas_{anio}.xlsx", ["Fecha","Finca","Variedad","Tallos","Motivo"], [[fecha(a),b,nombre(c),d,e] for a,b,c,d,e in mermas if a.year==anio])
-excel("precios.xlsx", ["Variedad","Largo","Precio por tallo","Vigente desde"], [[nombre(v["nombre"]), l, p, fecha(D(a,1,1))] for a in (2024,2025,2026) for v in var for l,p in base.items()])
+excel("precios.xlsx", ["Variedad","Largo","Precio por tallo","Vigente desde"],
+      # lista de precios de cada anio: precio no festivo, sin indice de mes ni variacion por venta
+      [[nombre(v["nombre"]), l, round(PRECIOS["precio_epoca"]["no_festivo"]*PRECIOS["factor_anio"][str(a)]*relativo(v["id"], l)
+                                      / norma[(a, "no_festivo")], 4), fecha(D(a,1,1))]
+       for a in (2024,2025,2026) for v in var for l in (40,50,60,70)])
 for t, filas in T.items(): print(f"{t:24}{len(filas):>7}")

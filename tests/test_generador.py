@@ -58,11 +58,22 @@ def cosecha_por_dia(salida):
              int(r["tallos_nacional"]), int(r["tallos_totales"])) for r in leer(salida, "recepcion_lineas")]
 
 
-def test_tablas_de_ventas_no_cambian(salida):
-    """Clientes, pedidos, facturas, recepciones y catalogos: mismo contenido que antes del cambio."""
-    for tabla, huella in HUELLAS.items():
-        ruta = salida / "csv" / f"{tabla}.csv"
-        assert hashlib.sha256(ruta.read_bytes()).hexdigest() == huella, tabla
+PRECIO = {"precio_tallo", "precio_unitario", "base", "subtotal", "total"}
+
+
+def huella(ruta):
+    """Huella del contenido sin las columnas de precio."""
+    with open(ruta, encoding="utf-8", newline="") as h:
+        filas = list(csv.reader(h))
+    quedan = [i for i, c in enumerate(filas[0]) if c not in PRECIO]
+    return hashlib.sha256("\n".join("|".join(f[i] for i in quedan) for f in filas).encode()).hexdigest()
+
+
+def test_lo_que_no_es_precio_no_cambia(salida):
+    """Clientes, fechas, tallos, estados, cosecha y catalogos: iguales a los de antes de cambiar los precios."""
+    assert {r.stem for r in (salida / "csv").glob("*.csv")} == set(HUELLAS)
+    for tabla, esperada in HUELLAS.items():
+        assert huella(salida / "csv" / f"{tabla}.csv") == esperada, tabla
 
 
 def test_exportable_acumulado_cubre_lo_vendido(salida):

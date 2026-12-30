@@ -13,7 +13,7 @@ Simulación con datos sintéticos. No es un sistema en producción.
 | Carpeta | Contenido |
 | --- | --- |
 | generador/ | Datos sintéticos con errores a propósito |
-| config/ | Reglas de negocio: países, San Valentín y umbrales de clientes |
+| config/ | Reglas de negocio (países, San Valentín, umbrales de clientes) y precios del generador, con sus [fuentes](docs/investigacion-precios.md) |
 | sql/ | Esquema de origen, triggers de CDC, recarga de cosecha, transformaciones de gold (`gold/`) y consultas del gerente (`consultas/`) |
 | lambda/ | Excel a CSV, con validación de columnas |
 | glue/ | Carga completa, CDC, silver y gold |

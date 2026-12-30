@@ -58,6 +58,8 @@ La lista de países, la ventana de San Valentín, los meses y los umbrales está
 
 ## Límites
 
+- Los precios son de finca con poscosecha, de una tesis de 2017 actualizada con exportación ([fuentes](investigacion-precios.md)).
+  En AWS siguen los precios anteriores: hay que recargar pedidos y facturas.
 - En AWS, silver todavía tiene `Canada` y `Canadá` separados: la regla de países está hecha y probada, pero sin desplegar.
 - 2026 llega hasta el 23 de diciembre y 2024 está completo: g sale un poco baja.
 - Un cliente que vuelve después de más de un año sin comprar saldría como "nuevo". Hoy no hay ninguno así.

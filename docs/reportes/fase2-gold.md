@@ -9,6 +9,9 @@ todavía necesita silver (sección 5).
 Datos usados: los del generador más los 4 cambios del CDC que hay en AWS (facturas 5130, 5131 y 5133 anuladas, y
 `Cliente Demo 36` a `Canadá`), rehechos a mano a partir del reporte anterior. No se copió nada de AWS.
 
+**Actualizado con los precios nuevos** ([fuentes](../investigacion-precios.md)). Cambiaron solo los montos, y un cliente pasó de
+"estable" a "sube". Las cifras en tallos y facturas son las mismas.
+
 ## 1. Cifras de control
 
 | Cifra | Esperada | Obtenida |
@@ -28,9 +31,9 @@ g usa las ventas del **año completo**. Con solo las temporadas sería 1.1644 y 
 Salida del job: cada total se calcula dos veces, desde silver y desde gold.
 
 ```text
-OK    ventas: lineas, tallos, monto: silver 12,312 | 5,804,625 | 2,061,931.97 / gold 12,312 | 5,804,625 | 2,061,931.97
-OK    anuladas: lineas, tallos, monto: silver 383 | 162,650 | 58,381.89 / gold 383 | 162,650 | 58,381.89
-OK    ventas + anuladas = todas las lineas: silver 12,695 | 5,967,275 | 2,120,313.86 / gold 12,695 | 5,967,275 | 2,120,313.86
+OK    ventas: lineas, tallos, monto: silver 12,312 | 5,804,625 | 1,879,547.66 / gold 12,312 | 5,804,625 | 1,879,547.66
+OK    anuladas: lineas, tallos, monto: silver 383 | 162,650 | 52,939.90 / gold 383 | 162,650 | 52,939.90
+OK    ventas + anuladas = todas las lineas: silver 12,695 | 5,967,275 | 1,932,487.56 / gold 12,695 | 5,967,275 | 1,932,487.56
 OK    facturas emitidas: silver 4,976 / gold 4,976
 OK    facturas anuladas: silver 157 / gold 157
 OK    cosecha: lineas, totales, exportables, rechazados: silver 6,678 | 6,495,164 | 6,162,419 | 332,745 / gold 6,678 | 6,495,164 | 6,162,419 | 332,745
@@ -137,12 +140,12 @@ order by monto desc
 
 | pais | clientes | tallos | monto |
 | --- | --- | --- | --- |
-| España | 9 | 1359625 | 483447.99 |
-| Kazajistán | 7 | 1344400 | 473632.57 |
-| Estados Unidos | 3 | 1283675 | 455119.50 |
-| Canadá | 11 | 933125 | 335361.22 |
-| Rusia | 7 | 632500 | 225756.00 |
-| Países Bajos | 3 | 251300 | 88614.69 |
+| España | 9 | 1359625 | 440269.75 |
+| Kazajistán | 7 | 1344400 | 427901.86 |
+| Estados Unidos | 3 | 1283675 | 412834.97 |
+| Canadá | 11 | 933125 | 308270.21 |
+| Rusia | 7 | 632500 | 207787.29 |
+| Países Bajos | 3 | 251300 | 82483.58 |
 
 ```sql
 -- ¿Quiénes son los clientes que más compran?
@@ -156,18 +159,18 @@ limit 10
 
 | cliente | pais | monto |
 | --- | --- | --- |
-| Cliente Demo 31 | Kazajistán | 319450.77 |
-| Cliente Demo 12 | Estados Unidos | 303599.17 |
-| Cliente Demo 22 | España | 131068.60 |
-| Cliente Demo 33 | Estados Unidos | 108015.29 |
-| Cliente Demo 03 | Rusia | 82085.26 |
-| Cliente Demo 15 | España | 79012.08 |
-| Cliente Demo 32 | Canadá | 69029.37 |
-| Cliente Demo 23 | Países Bajos | 68818.53 |
-| Cliente Demo 10 | España | 65126.77 |
-| Cliente Demo 16 | Kazajistán | 59731.58 |
+| Cliente Demo 31 | Kazajistán | 287603.18 |
+| Cliente Demo 12 | Estados Unidos | 278072.16 |
+| Cliente Demo 22 | España | 119458.71 |
+| Cliente Demo 33 | Estados Unidos | 95151.87 |
+| Cliente Demo 03 | Rusia | 76069.13 |
+| Cliente Demo 15 | España | 71469.46 |
+| Cliente Demo 23 | Países Bajos | 63619.10 |
+| Cliente Demo 32 | Canadá | 62111.97 |
+| Cliente Demo 10 | España | 59737.72 |
+| Cliente Demo 16 | Kazajistán | 54406.43 |
 
-Facturas anuladas (157 en total, 58 381,89; no son venta):
+Facturas anuladas (157 en total, 52 939,90; no son venta):
 
 ```sql
 -- ¿Cuántas facturas se anularon y de qué cliente? (no cuentan como venta)
@@ -181,20 +184,20 @@ limit 10
 
 | cliente | facturas_anuladas | monto_anulado |
 | --- | --- | --- |
-| Cliente Demo 31 | 13 | 8580.64 |
-| Cliente Demo 12 | 12 | 6108.06 |
-| Cliente Demo 22 | 11 | 3852.88 |
-| Cliente Demo 03 | 9 | 3267.32 |
-| Cliente Demo 34 | 8 | 3851.62 |
-| Cliente Demo 15 | 8 | 3003.12 |
-| Cliente Demo 19 | 6 | 2686.86 |
-| Cliente Demo 08 | 6 | 2600.07 |
-| Cliente Demo 35 | 6 | 1867.94 |
-| Cliente Demo 05 | 6 | 1682.28 |
+| Cliente Demo 31 | 13 | 7399.40 |
+| Cliente Demo 12 | 12 | 5753.49 |
+| Cliente Demo 22 | 11 | 3444.38 |
+| Cliente Demo 03 | 9 | 3041.49 |
+| Cliente Demo 34 | 8 | 3712.99 |
+| Cliente Demo 15 | 8 | 2683.01 |
+| Cliente Demo 08 | 6 | 2369.15 |
+| Cliente Demo 19 | 6 | 2291.99 |
+| Cliente Demo 35 | 6 | 1485.28 |
+| Cliente Demo 05 | 6 | 1418.97 |
 
 ### 4. ¿Qué variedad trae más dinero?
 
-Freedom, con el 35,7 %. Es venta, no ganancia: no hay costos.
+Freedom, con el 34,8 %. Es venta, no ganancia: no hay costos.
 
 ```sql
 -- ¿Qué variedad trae más dinero?
@@ -208,12 +211,12 @@ order by monto desc
 
 | variedad | tallos | monto | pct_del_dinero |
 | --- | --- | --- | --- |
-| Freedom | 2001400 | 736289.17 | 35.7 |
-| Explorer | 1174850 | 431116.13 | 20.9 |
-| Pink Floyd | 817700 | 275378.51 | 13.4 |
-| Mondial | 695750 | 237057.11 | 11.5 |
-| Vendela | 642825 | 219724.48 | 10.7 |
-| High & Magic | 472100 | 162366.57 | 7.9 |
+| Freedom | 2001400 | 654791.79 | 34.8 |
+| Explorer | 1174850 | 426042.25 | 22.7 |
+| Pink Floyd | 817700 | 242085.14 | 12.9 |
+| Mondial | 695750 | 220751.20 | 11.7 |
+| Vendela | 642825 | 192852.99 | 10.3 |
+| High & Magic | 472100 | 143024.29 | 7.6 |
 
 ### 5. ¿Cuántos días pasan entre el pedido y el despacho?
 
@@ -229,7 +232,7 @@ where estado <> 'anulado'
 
 ### 6. ¿Qué clientes están bajando?
 
-Siete. Los otros: 22 estables, 7 suben y 4 nuevos. Periodos: 24-dic-2025 a 23-dic-2026, contra los 12 meses anteriores.
+Siete. Los otros: 21 estables, 8 suben y 4 nuevos. Periodos: 24-dic-2025 a 23-dic-2026, contra los 12 meses anteriores.
 
 ```sql
 -- ¿Qué clientes están bajando? (los que más dinero dejaron de comprar, primero)
@@ -242,13 +245,13 @@ order by r.monto_actual - r.monto_anterior
 
 | cliente | pais | monto_anterior | monto_actual | variacion_pct | ultima_compra |
 | --- | --- | --- | --- | --- | --- |
-| Cliente Demo 32 | Canadá | 28433.95 | 18996.35 | -33.2 | 2026-12-15 |
-| Cliente Demo 36 | Canadá | 11943.30 | 4459.63 | -62.7 | 2026-09-16 |
-| Cliente Demo 34 | Rusia | 18508.02 | 11905.31 | -35.7 | 2026-12-10 |
-| Cliente Demo 07 | España | 10092.78 | 7475.99 | -25.9 | 2026-11-30 |
-| Cliente Demo 24 | Canadá | 8146.51 | 5767.42 | -29.2 | 2026-12-05 |
-| Cliente Demo 35 | Kazajistán | 7360.58 | 5006.39 | -32.0 | 2026-07-14 |
-| Cliente Demo 09 | Kazajistán | 9021.27 | 6981.71 | -22.6 | 2026-12-19 |
+| Cliente Demo 32 | Canadá | 24938.87 | 17947.10 | -28.0 | 2026-12-15 |
+| Cliente Demo 36 | Canadá | 11159.00 | 4492.27 | -59.7 | 2026-09-16 |
+| Cliente Demo 34 | Rusia | 17342.73 | 11132.14 | -35.8 | 2026-12-10 |
+| Cliente Demo 24 | Canadá | 7788.70 | 5218.65 | -33.0 | 2026-12-05 |
+| Cliente Demo 07 | España | 9284.42 | 6860.69 | -26.1 | 2026-11-30 |
+| Cliente Demo 35 | Kazajistán | 6792.62 | 4857.08 | -28.5 | 2026-07-14 |
+| Cliente Demo 09 | Kazajistán | 8386.47 | 6514.65 | -22.3 | 2026-12-19 |
 
 ### 7. ¿Cuántos tallos se esperan para San Valentín de 2027?
 
@@ -312,6 +315,8 @@ silver (no excel)   5 passed, 4 deselected in 833.95s
 gold                20 passed in 552.66s
 resto               27 passed in 247.85s
 ```
+
+Repetida con los precios nuevos: 9 de silver, 20 de gold y 35 del resto. **64 de 64 pasan.**
 
 Reglas cubiertas: país con tilde, sin tilde, con espacios y mayúsculas, desconocido y vacío; cliente nuevo, el que dejó de
 comprar, los límites exactos del 20 % y de cada periodo; factura anulada; extremos de San Valentín; proyección con números a

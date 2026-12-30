@@ -1,0 +1,13 @@
+{
+  "_nota": "Fuentes, enlaces y limites en docs/investigacion-precios.md. Precios en USD por tallo, finca con poscosecha.",
+  "precio_epoca": {"san_valentin": 0.46, "dia_mujer": 0.36, "dia_madre": 0.33, "difuntos": 0.30, "no_festivo": 0.25},
+  "_nota_ventanas": "Mes-dia, extremos incluidos. La de San Valentin se lee de negocio.json, para no tenerla en dos sitios.",
+  "ventanas": {"dia_mujer": ["02-15", "03-08"], "dia_madre": ["04-20", "05-10"], "difuntos": ["10-20", "11-02"]},
+  "factor_anio": {"2024": 1.025, "2025": 1.013, "2026": 1.013},
+  "indice_mes_no_festivo": {"1": 1.00, "3": 1.00, "4": 0.99, "5": 1.07, "6": 1.05, "7": 0.99, "8": 1.04, "9": 0.94,
+                            "10": 1.04, "11": 1.00, "12": 0.99},
+  "factor_largo": {"40": 0.62, "50": 0.80, "60": 1.00, "70": 1.31},
+  "factor_variedad": {"Freedom": 1.00, "Explorer": 1.11, "Mondial": 1.06, "Pink Floyd": 1.01, "Vendela": 1.00, "High & Magic": 1.00},
+  "variedades_sin_dato": ["Vendela", "High & Magic"],
+  "ruido_por_venta": 0.06
+}
