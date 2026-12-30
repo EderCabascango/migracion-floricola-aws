@@ -5,6 +5,7 @@ Primero se calcula y se comprueba todo; solo si todo esta bien se escribe.
 Argumentos: --base <ruta del lake>   --config <negocio.json>   --sql <carpeta de los .sql>
 """
 import json
+import re
 import sys
 from decimal import Decimal
 from pyspark.sql import SparkSession, functions as F
@@ -30,6 +31,11 @@ spark.catalog.clearCache()
 def texto(ruta):
     return spark.read.text(ruta, wholetext=True).first()[0]
 
+def con_valores(consulta):
+    """Pone cada :parametro como valor dentro del SQL. No se usa spark.sql(args=...): en Glue 6.0 (Spark 4.1) la extension de
+    Iceberg descarta esos parametros. Un nombre desconocido falla (KeyError)."""
+    return re.sub(r":([a-z_]+)", lambda m: LITERALES[m[1]], consulta)
+
 def escribir(df, nombre):
     if ICEBERG:
         df.writeTo(f"lake.floricola_gold.{nombre}").using("iceberg").createOrReplace()
@@ -45,6 +51,10 @@ PARAMETROS = {
 }
 if PARAMETROS["sv_inicio"] > PARAMETROS["sv_fin"]:
     raise RuntimeError("San Valentin: la fecha de inicio es posterior a la de fin")
+for p in ("sv_inicio", "sv_fin"):
+    if not re.fullmatch(r"\d\d-\d\d", PARAMETROS[p]):
+        raise RuntimeError(f"{p}: se esperaba mes-dia (MM-DD) y llego {PARAMETROS[p]!r}")
+LITERALES = {p: f"'{v}'" if isinstance(v, str) else str(v) for p, v in PARAMETROS.items()}
 
 # El Excel no esta en esta lista a proposito: la cosecha oficial es la del ERP
 silver = {}
@@ -64,7 +74,7 @@ CLAVES = {   # tabla: clave que no se puede repetir. El orden importa: cada SQL 
 }
 gold = {}
 for t in CLAVES:
-    gold[t] = spark.sql(texto(f"{RUTA_SQL}/{t}.sql"), args=PARAMETROS).cache()
+    gold[t] = spark.sql(con_valores(texto(f"{RUTA_SQL}/{t}.sql"))).cache()
     gold[t].createOrReplaceTempView(t)
 
 # ================= 3. Comprobar antes de escribir =================

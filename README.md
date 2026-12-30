@@ -22,9 +22,9 @@ flowchart LR
 
 | | Estado |
 | --- | --- |
-| ✅ **Funciona en AWS** | Carga completa y lectura de cambios desde PostgreSQL, Excel a CSV con Lambda, silver en Iceberg y consultas en Athena. En las 16 tablas, filas leídas = válidas + cuarentena + unificadas ([evidencia](docs/reportes/fase2-datos-aws.md)) |
-| 🧪 **Probado solo en local** | Gold con sus controles y 12 consultas para el gerente ([resultados](docs/reportes/fase2-precios.md)); cambio masivo de precios a través del CDC |
-| ⏳ **Falta** | Desplegar gold, conciliación, horario y alertas, infraestructura como código y tablero (ver [Fases](#fases)) |
+| ✅ **Funciona en AWS** | Carga completa desde PostgreSQL, CDC con un cambio masivo de 30 511 filas, Excel a CSV con Lambda, silver y gold en Iceberg, y 12 consultas para el gerente en Athena. Las 16 tablas de silver cuadran y las consultas dan lo mismo que en local ([evidencia](docs/reportes/fase2-gold-aws.md)) |
+| 🧪 **Probado solo en local** | Cuarentena con filas malas, y volver atrás el cambio de precios |
+| ⏳ **Falta** | Conciliación, horario y alertas, infraestructura como código y tablero (ver [Fases](#fases)) |
 
 **Qué vale la pena mirar:** [silver](glue/silver.py) y [gold](glue/gold.py) (el job falla si algo no cuadra),
 las [consultas](sql/consultas), el [diccionario de métricas](docs/metricas.md) y las [pruebas](tests).
@@ -58,7 +58,7 @@ Una fase empieza cuando la anterior cumple su criterio de salida.
 | --- | --- | --- | --- |
 | 0. Base del proyecto | Repositorio y pruebas | Pruebas en verde en local | Hecha |
 | 1. Ingesta y silver | Bronze y silver en AWS | Las 16 tablas cuadran en AWS y se consultan en Athena | Hecha |
-| 2. Gold y métricas | Hechos, dimensiones y diccionario de métricas | Cada pregunta del negocio se responde con una consulta | En curso: métricas aprobadas (docs/metricas.md); gold hecho y probado en local (docs/reportes/fase2-precios.md); falta desplegarlo en AWS |
+| 2. Gold y métricas | Hechos, dimensiones y diccionario de métricas | Cada pregunta del negocio se responde con una consulta | Hecha ([reporte](docs/reportes/fase2-gold-aws.md)); falta repetir el CDC sin cambios nuevos |
 | 3. Conciliación y SQL | Origen contra destino y consultas avanzadas | Toda diferencia está explicada | Pendiente |
 | 4. Operación | Horario, reintentos, alertas, MERGE incremental | Un fallo provocado avisa; repetir la corrida no duplica | Pendiente |
 | 5. Reproducible | Infraestructura como código y pruebas automáticas | El entorno se crea y se borra desde el repositorio | Pendiente |
@@ -67,11 +67,11 @@ Una fase empieza cuando la anterior cumple su criterio de salida.
 
 ## Lo que todavía no está probado
 
-- `glue/cdc_a_bronze.py`: en AWS corrió con 0 cambios nuevos. Falta una corrida con cambios reales y el código actual;
-  la primera será el cambio de precios (30 511 cambios), ya ensayado en local.
+- `glue/cdc_a_bronze.py`: cargó 30 511 cambios reales en AWS. Falta comprobar que una segunda corrida con este código carga 0.
 - `glue/silver.py`: la cuarentena con filas malas y `--duplicados apartar` solo están probados en Docker.
-- `glue/gold.py` y la regla de países de silver: solo en Docker, con Parquet. Faltan Iceberg, el rol y Athena.
-- `infra/desplegar.sh`: probado en AWS con `silver`, `bronze` y `cdc`; `gold` solo con un `aws` simulado; falta `lambda`. Los permisos de los roles se aplican
+- Las pruebas usan Spark 4.3 con Parquet; Glue 6.0 usa Spark 4.1.1 con Iceberg. Esa diferencia ocultó un error de gold que solo
+  apareció en AWS (ya corregido y con prueba).
+- `infra/desplegar.sh`: probado en AWS con `silver`, `gold`, `bronze` y `cdc`; falta `lambda`. Los permisos de los roles se aplican
   aparte (`infra/politica-*.json`). No crea la base, el bucket, los roles ni la Lambda.
 
 ## Deudas conocidas

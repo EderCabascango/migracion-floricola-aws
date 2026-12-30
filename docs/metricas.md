@@ -60,8 +60,7 @@ En los reportes, el dinero se llama **"venta a precio de finca"**: no es el prec
 ## Límites
 
 - Los precios son de finca con poscosecha, de una tesis de 2017 actualizada con exportación ([fuentes](investigacion-precios.md)).
-  En AWS siguen los precios anteriores: se corrigen con `sql/actualizar_precios.py`, ya ensayado.
-- En AWS, silver todavía tiene `Canada` y `Canadá` separados: la regla de países está hecha y probada, pero sin desplegar.
+  Ya están en AWS ([reporte](reportes/fase2-gold-aws.md)).
 - Un cliente que vuelve después de más de un año sin comprar saldría como "nuevo". Hoy no hay ninguno así.
 - La pregunta 4 mide venta, no ganancia: no hay costos.
 - La moneda no está en el esquema; se supone dólares.

@@ -68,6 +68,23 @@ def silver(spark, tmp_path):
 
 
 # ---------- reglas ----------
+def test_gold_no_depende_de_los_parametros_de_spark_sql(silver, monkeypatch):
+    """En Glue 6.0 la extension de Iceberg los descarta: fallo asi la primera corrida en AWS (UNBOUND_SQL_PARAMETER)."""
+    clase = type(silver.spark)
+    original = clase.sql
+    monkeypatch.setattr(clase, "sql", lambda self, consulta, *_, **__: original(self, consulta))
+    silver.correr(monkeypatch)
+    assert len(silver.gold("resumen_clientes")) == 2
+
+
+def test_fecha_de_temporada_mal_escrita_detiene_gold(silver, monkeypatch, tmp_path):
+    malo = json.loads((RAIZ / "config/negocio.json").read_text(encoding="utf-8"))
+    malo["san_valentin"]["inicio"] = "01-14' or '1'='1"
+    (tmp_path / "malo.json").write_text(json.dumps(malo), encoding="utf-8")
+    with pytest.raises(RuntimeError):
+        silver.correr(monkeypatch, tmp_path / "malo.json")
+
+
 def test_la_factura_anulada_no_es_venta_y_se_conserva_aparte(silver, monkeypatch):
     silver.facturar("c2", HOY, 40, estado="anulada")
     silver.correr(monkeypatch)
