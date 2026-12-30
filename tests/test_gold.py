@@ -299,7 +299,7 @@ def test_consultas_del_gerente(completo):
     """Todas corren y devuelven filas; el total de San Valentin da el rango aprobado."""
     archivos = sorted((RAIZ / "sql/consultas").glob("*.sql"))
     respuestas = {a.stem: completo.sql(a.read_text(encoding="utf-8")).collect() for a in archivos}
-    assert len(respuestas) == 12 and all(respuestas.values())
+    assert len(respuestas) == 13 and all(respuestas.values())
     total = respuestas["7b_san_valentin_total"][0]
     assert [int(x) for x in total] == [2027, 560_345, 618_442, 698_070, 3]
     assert sum(r["clientes"] for r in respuestas["3a_venta_por_pais"]) <= 40
