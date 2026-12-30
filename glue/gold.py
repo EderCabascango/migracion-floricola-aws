@@ -16,10 +16,14 @@ def argumento(nombre, por_defecto):
 BASE = argumento("--base", "s3://fuyu-floricola-lake-wladi")
 RUTA_CONFIG = argumento("--config", f"{BASE}/config/negocio.json")
 RUTA_SQL = argumento("--sql", f"{BASE}/scripts/gold")
-ICEBERG = BASE.startswith("s3://")
+CATALOGO_LOCAL = argumento("--catalogo", "")   # solo en pruebas: carpeta de un catalogo Iceberg local
+ICEBERG = BASE.startswith("s3://") or bool(CATALOGO_LOCAL)
 
 b = SparkSession.builder
-if ICEBERG:
+if CATALOGO_LOCAL:
+    b = (b.config("spark.sql.catalog.lake", "org.apache.iceberg.spark.SparkCatalog")
+          .config("spark.sql.catalog.lake.type", "hadoop").config("spark.sql.catalog.lake.warehouse", CATALOGO_LOCAL))
+elif ICEBERG:
     b = (b.config("spark.sql.extensions", "org.apache.iceberg.spark.extensions.IcebergSparkSessionExtensions")
           .config("spark.sql.catalog.lake", "org.apache.iceberg.spark.SparkCatalog")
           .config("spark.sql.catalog.lake.catalog-impl", "org.apache.iceberg.aws.glue.GlueCatalog")

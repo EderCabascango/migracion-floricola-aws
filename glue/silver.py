@@ -18,11 +18,15 @@ BASE = argumento("--base", "s3://fuyu-floricola-lake-wladi")
 DUPLICADOS = argumento("--duplicados", "marcar")
 RUTA_CONFIG = argumento("--config", f"{BASE}/config/negocio.json")
 BD = "floricola_silver"
-ICEBERG = BASE.startswith("s3://")
+CATALOGO_LOCAL = argumento("--catalogo", "")   # solo en pruebas: carpeta de un catalogo Iceberg local
+ICEBERG = BASE.startswith("s3://") or bool(CATALOGO_LOCAL)
 BRONZE = f"{BASE}/bronze"
 
 b = SparkSession.builder
-if ICEBERG:
+if CATALOGO_LOCAL:
+    b = (b.config("spark.sql.catalog.lake", "org.apache.iceberg.spark.SparkCatalog")
+          .config("spark.sql.catalog.lake.type", "hadoop").config("spark.sql.catalog.lake.warehouse", CATALOGO_LOCAL))
+elif ICEBERG:
     b = (b.config("spark.sql.extensions", "org.apache.iceberg.spark.extensions.IcebergSparkSessionExtensions")
           .config("spark.sql.catalog.lake", "org.apache.iceberg.spark.SparkCatalog")
           .config("spark.sql.catalog.lake.catalog-impl", "org.apache.iceberg.aws.glue.GlueCatalog")

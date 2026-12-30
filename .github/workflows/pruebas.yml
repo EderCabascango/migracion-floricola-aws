@@ -15,12 +15,21 @@ jobs:
             pruebas: tests/test_gold.py
           - nombre: silver
             pruebas: tests/test_silver.py
+          # los tres grupos de conciliacion arman la cadena completa; el ultimo toma toda prueba que no este en los otros dos
+          - nombre: conciliacion
+            pruebas: tests/test_conciliacion.py -s -k "cifras or limpia or listada or escribir"
+          - nombre: errores en la base y el CDC
+            pruebas: tests/test_conciliacion.py -k "falta_una or sobra_una or centavo or tarde or dos_veces"
+          - nombre: errores en silver y gold
+            pruebas: tests/test_conciliacion.py -k "not (cifras or limpia or listada or escribir or falta_una or sobra_una or centavo or tarde or dos_veces)"
           - nombre: resto
-            pruebas: --ignore=tests/test_gold.py --ignore=tests/test_silver.py
+            pruebas: --ignore=tests/test_gold.py --ignore=tests/test_silver.py --ignore=tests/test_conciliacion.py
     name: ${{ matrix.nombre }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - run: docker build -t floricola-pruebas .
+      - name: Versiones (las de Glue 6.0)
+        run: docker run --rm --entrypoint sh floricola-pruebas -c 'pip list | grep -i pyspark; ls /usr/local/lib/python3.12/site-packages/pyspark/jars | grep -E "iceberg|postgresql"'
       - run: docker run --rm -v "$PWD:/app:ro" floricola-pruebas -q --durations=5 ${{ matrix.pruebas }}

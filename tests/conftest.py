@@ -2,6 +2,7 @@
 import collections
 import csv
 import datetime as dt
+import os
 import pathlib
 import shutil
 import subprocess
@@ -29,8 +30,11 @@ def escribir_csv(ruta, filas):
 def spark():
     # Spark guarda en memoria el texto del plan de cada consulta. Los de silver son enormes y, al sumarse
     # varias corridas en la misma sesion, agotaban la memoria: se acorta el texto y se guardan pocos.
-    sesion = (SparkSession.builder.master("local[2]").config("spark.driver.memory", "2g")
-              .config("spark.ui.enabled", "false").config("spark.sql.shuffle.partitions", "4")
+    sesion = (SparkSession.builder.master("local[2]").config("spark.driver.memory", os.environ.get("MEMORIA_SPARK", "2g"))
+              # la misma extension que en Glue: con ella fallo gold en AWS aunque pasaba en local
+              .config("spark.sql.extensions", "org.apache.iceberg.spark.extensions.IcebergSparkSessionExtensions")
+              .config("spark.sql.catalog.lake.cache-enabled", "false")
+              .config("spark.ui.enabled", "false").config("spark.ui.showConsoleProgress", "false").config("spark.sql.shuffle.partitions", "4")
               .config("spark.sql.maxPlanStringLength", "10000").config("spark.sql.ui.retainedExecutions", "5")
               .config("spark.ui.retainedJobs", "20").config("spark.ui.retainedStages", "20").getOrCreate())
     yield sesion

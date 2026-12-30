@@ -1,5 +1,5 @@
 #!/bin/bash
-# Publica en AWS el codigo del repositorio. Uso: bash infra/desplegar.sh silver|gold|bronze|cdc|lambda
+# Publica en AWS el codigo del repositorio. Uso: bash infra/desplegar.sh silver|gold|bronze|cdc|conciliacion|lambda
 # Desplegar no ejecuta nada; los jobs de Glue cuestan mientras corren.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -8,6 +8,7 @@ BUCKET=${BUCKET:-fuyu-floricola-lake-wladi}
 ROL=AWSGlueServiceRole-floricola
 ROL_INGESTA=floricola-ingesta-glue   # solo bronze/erp, bronze/cdc y control; sin acceso a silver ni excel
 ROL_GOLD=floricola-gold-glue         # lee silver y configuracion, solo escribe en gold (infra/politica-gold.json)
+ROL_CONCILIACION=floricola-conciliacion-glue   # lee la base y las tres capas, solo escribe en auditoria (infra/politica-conciliacion.json)
 
 job() {   # nombre, archivo, argumentos JSON, conexion (opcional), rol (opcional)
   aws s3 cp "glue/$2" "s3://$BUCKET/scripts/$2"
@@ -32,10 +33,14 @@ case "${1:-}" in
           job silver-a-gold gold.py "{\"--datalake-formats\":\"iceberg\",\"--base\":\"s3://$BUCKET\"}" "" "$ROL_GOLD" ;;
   bronze) job erp-a-bronze erp_a_bronze.py "{\"--BASE\":\"s3://$BUCKET\",\"--CONEXION\":\"rds-floricola\"}" rds-floricola "$ROL_INGESTA" ;;
   cdc)    job cdc-a-bronze cdc_a_bronze.py "{\"--BASE\":\"s3://$BUCKET\",\"--CONEXION\":\"rds-floricola\"}" rds-floricola "$ROL_INGESTA" ;;
+  conciliacion)   # dos jobs: el primero necesita la base encendida; el segundo no se conecta a ella
+          aws s3 cp config/conciliacion.json "s3://$BUCKET/config/conciliacion.json"
+          job origen-a-auditoria origen_a_auditoria.py "{\"--BASE\":\"s3://$BUCKET\",\"--CONEXION\":\"rds-floricola\"}" rds-floricola "$ROL_CONCILIACION"
+          job conciliacion conciliacion.py "{\"--datalake-formats\":\"iceberg\",\"--base\":\"s3://$BUCKET\"}" "" "$ROL_CONCILIACION" ;;
   lambda)
     t=$(mktemp -d); cp lambda/excel_a_csv/lambda_function.py "$t/"
     pip3 install -q openpyxl -t "$t"; (cd "$t" && zip -qr funcion.zip .)
     aws lambda update-function-code --function-name excel-a-csv --zip-file "fileb://$t/funcion.zip" >/dev/null
     echo "lambda excel-a-csv actualizada" ;;
-  *) echo "Uso: bash infra/desplegar.sh silver|gold|bronze|cdc|lambda"; exit 1 ;;
+  *) echo "Uso: bash infra/desplegar.sh silver|gold|bronze|cdc|conciliacion|lambda"; exit 1 ;;
 esac

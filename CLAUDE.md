@@ -15,6 +15,7 @@ Simulación con datos sintéticos de la migración de una florícola a AWS. El p
 
 ## Código
 - Todo cambio lleva su prueba (`pytest -q`, requiere Java 17) y su commit, con mensaje en español.
+- La suite completa corre en GitHub. En la PC, solo pruebas sueltas: un contenedor a la vez y con límite de memoria.
 - Ninguna clave, contraseña ni número de cuenta en el código, los commits o los reportes.
 - Nada del código ni del esquema completo del ERP de origen.
 - En Windows, los `.sh` se corren con Git Bash.

@@ -1,0 +1,143 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "LeerLasCapas",
+      "Effect": "Allow",
+      "Action": "s3:GetObject",
+      "Resource": [
+        "arn:aws:s3:::fuyu-floricola-lake-wladi/scripts/*",
+        "arn:aws:s3:::fuyu-floricola-lake-wladi/config/*",
+        "arn:aws:s3:::fuyu-floricola-lake-wladi/bronze/*",
+        "arn:aws:s3:::fuyu-floricola-lake-wladi/silver/*",
+        "arn:aws:s3:::fuyu-floricola-lake-wladi/gold/*",
+        "arn:aws:s3:::fuyu-floricola-lake-wladi/auditoria/*"
+      ]
+    },
+    {
+      "Sid": "EscribirSoloEnAuditoria",
+      "Effect": "Allow",
+      "Action": [
+        "s3:PutObject",
+        "s3:DeleteObject"
+      ],
+      "Resource": "arn:aws:s3:::fuyu-floricola-lake-wladi/auditoria/*"
+    },
+    {
+      "Sid": "ListarSoloLoQueLee",
+      "Effect": "Allow",
+      "Action": "s3:ListBucket",
+      "Resource": "arn:aws:s3:::fuyu-floricola-lake-wladi",
+      "Condition": {
+        "StringLike": {
+          "s3:prefix": [
+            "scripts/*",
+            "config/*",
+            "bronze/*",
+            "silver/*",
+            "gold/*",
+            "auditoria/*"
+          ]
+        }
+      }
+    },
+    {
+      "Sid": "CatalogoLeer",
+      "Effect": "Allow",
+      "Action": [
+        "glue:GetDatabase",
+        "glue:GetTable",
+        "glue:GetTables"
+      ],
+      "Resource": [
+        "arn:aws:glue:us-east-2:*:catalog",
+        "arn:aws:glue:us-east-2:*:database/floricola_silver",
+        "arn:aws:glue:us-east-2:*:table/floricola_silver/*",
+        "arn:aws:glue:us-east-2:*:database/floricola_gold",
+        "arn:aws:glue:us-east-2:*:table/floricola_gold/*",
+        "arn:aws:glue:us-east-2:*:database/floricola_auditoria",
+        "arn:aws:glue:us-east-2:*:table/floricola_auditoria/*"
+      ]
+    },
+    {
+      "Sid": "CatalogoEscribirSoloAuditoria",
+      "Effect": "Allow",
+      "Action": [
+        "glue:CreateDatabase",
+        "glue:CreateTable",
+        "glue:UpdateTable"
+      ],
+      "Resource": [
+        "arn:aws:glue:us-east-2:*:catalog",
+        "arn:aws:glue:us-east-2:*:database/floricola_auditoria",
+        "arn:aws:glue:us-east-2:*:table/floricola_auditoria/*"
+      ]
+    },
+    {
+      "Sid": "UsarLaConexionALaBase",
+      "Effect": "Allow",
+      "Action": "glue:GetConnection",
+      "Resource": [
+        "arn:aws:glue:us-east-2:*:catalog",
+        "arn:aws:glue:us-east-2:*:connection/rds-floricola"
+      ]
+    },
+    {
+      "Sid": "VerLaRedDeLaConexion",
+      "Effect": "Allow",
+      "Action": [
+        "ec2:DescribeSubnets",
+        "ec2:DescribeSecurityGroups",
+        "ec2:DescribeVpcEndpoints",
+        "ec2:DescribeRouteTables",
+        "ec2:DescribeNetworkInterfaces",
+        "ec2:DescribeVpcAttribute"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "InterfazDeRedTemporalDelJob",
+      "Effect": "Allow",
+      "Action": [
+        "ec2:CreateNetworkInterface"
+      ],
+      "Resource": [
+        "arn:aws:ec2:us-east-2:*:network-interface/*",
+        "arn:aws:ec2:us-east-2:*:subnet/*",
+        "arn:aws:ec2:us-east-2:*:security-group/*"
+      ]
+    },
+    {
+      "Sid": "EtiquetarLaInterfazDeGlue",
+      "Effect": "Allow",
+      "Action": [
+        "ec2:CreateTags",
+        "ec2:DeleteTags"
+      ],
+      "Resource": "arn:aws:ec2:us-east-2:*:network-interface/*",
+      "Condition": {
+        "ForAllValues:StringEquals": {
+          "aws:TagKeys": [
+            "aws-glue-service-resource"
+          ]
+        }
+      }
+    },
+    {
+      "Sid": "BorrarLaInterfazTemporal",
+      "Effect": "Allow",
+      "Action": "ec2:DeleteNetworkInterface",
+      "Resource": "arn:aws:ec2:us-east-2:*:network-interface/*"
+    },
+    {
+      "Sid": "RegistrosDelJob",
+      "Effect": "Allow",
+      "Action": [
+        "logs:CreateLogGroup",
+        "logs:CreateLogStream",
+        "logs:PutLogEvents"
+      ],
+      "Resource": "arn:aws:logs:us-east-2:*:log-group:/aws-glue/*"
+    }
+  ]
+}

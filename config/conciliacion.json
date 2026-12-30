@@ -1,0 +1,78 @@
+{
+  "unificados": {
+    "clientes": {
+      "motivo": "Cliente registrado dos veces con el mismo ID fiscal; se unificó",
+      "motivo_id": "ID reapuntado al cliente principal",
+      "pares": [
+        {
+          "repetido": "ba6c34ab-6712-403a-8f84-4fef1931e9ee",
+          "principal": "827050a8-2369-4584-bf5e-9ff0ff50bde4",
+          "nombre": "\"Cliente Demo 07 \" es \"Cliente Demo 07\""
+        },
+        {
+          "repetido": "fbf24050-a748-4bcf-ac61-9e630dde29a6",
+          "principal": "ae849217-1d53-434b-b881-39b9ae270da7",
+          "nombre": "\"Cliente  Demo 13\" es \"Cliente Demo 13\""
+        },
+        {
+          "repetido": "3ff350bf-766e-4b15-874e-bc192ef91276",
+          "principal": "5cec4eb5-edd9-4831-9ca3-5cfb04fc6d82",
+          "nombre": "\"CLIENTE DEMO 23\" es \"Cliente Demo 23\""
+        },
+        {
+          "repetido": "dd2467ac-778e-4db3-a93d-ffbc6c6fa611",
+          "principal": "a8e56e0c-20de-435d-a031-d750c40db9b4",
+          "nombre": "\"Cliente  Demo 27\" es \"Cliente Demo 27\""
+        },
+        {
+          "repetido": "23e2fcb4-72d8-467d-894a-05e430b187ef",
+          "principal": "43dac043-2a45-42ab-8cbf-edb0f264accc",
+          "nombre": "\"Cliente Demo 28 \" es \"Cliente Demo 28\""
+        },
+        {
+          "repetido": "3fa7f104-1bf9-4e27-9c96-925eccf3a171",
+          "principal": "36d8393a-7c44-4fe7-ab42-20a7474a493b",
+          "nombre": "\"CLIENTE DEMO 38\" es \"Cliente Demo 38\""
+        }
+      ]
+    },
+    "variedades": {
+      "motivo": "Variedad mal escrita; se unificó con la oficial",
+      "motivo_id": "ID reapuntado a la variedad oficial",
+      "pares": [
+        {
+          "repetido": "6b65a6a4-8b81-48f6-b38a-088ca65ed389",
+          "principal": "23b8c1e9-3924-46de-beb1-3b9046685257",
+          "nombre": "\"Fredom\" es \"Freedom\""
+        },
+        {
+          "repetido": "47378190-96da-4dac-b2ff-5d2a386ecbe0",
+          "principal": "bd9c66b3-ad3c-4d6d-9a3d-1fa7bc8960a9",
+          "nombre": "\"EXPLORER \" es \"Explorer\""
+        },
+        {
+          "repetido": "c241330b-01a9-471f-9e8a-774bcf36d58b",
+          "principal": "972a8469-1641-4f82-8b9d-2434e465e150",
+          "nombre": "\"vendela\" es \"Vendela\""
+        },
+        {
+          "repetido": "6c307511-b2b9-437a-a8df-6ec4ce4a2bbd",
+          "principal": "17fc695a-07a0-4a6e-8822-e8f36c031199",
+          "nombre": "\"Mondal\" es \"Mondial\""
+        }
+      ]
+    }
+  },
+  "paises": {
+    "motivo": "País escrito con su nombre oficial",
+    "cambios": {
+      "Canada": "Canadá",
+      "Espana": "España",
+      "Kazajistan": "Kazajistán",
+      "Paises Bajos": "Países Bajos"
+    }
+  },
+  "excel": {
+    "motivo": "Filas repetidas en el Excel; se conservan y se marcan como posible duplicado"
+  }
+}
