@@ -22,7 +22,7 @@ flowchart LR
 
 | | Estado |
 | --- | --- |
-| ✅ **Funciona en AWS** | Carga completa desde PostgreSQL, CDC con un cambio masivo de 30 511 filas, Excel a CSV con Lambda, silver y gold en Iceberg, y 12 consultas para el gerente en Athena. Las 16 tablas de silver cuadran y las consultas dan lo mismo que en local ([evidencia](docs/reportes/fase2-gold-aws.md)). La conciliación del origen al destino da 192 medidas y 0 diferencias sin explicar ([evidencia](docs/reportes/fase3-conciliacion-aws.md)) |
+| ✅ **Funciona en AWS** | Carga completa desde PostgreSQL, CDC con un cambio masivo de 30 511 filas, Excel a CSV con Lambda, silver y gold en Iceberg, y 13 consultas para el gerente en Athena. Las 16 tablas de silver cuadran y las 12 primeras consultas dan lo mismo que en local ([evidencia](docs/reportes/fase2-gold-aws.md)); la 13.ª, [mejores clientes por año](sql/consultas/10_mejores_clientes_por_anio.sql), corre en Athena sin comparar aún con local. La conciliación del origen al destino da 192 medidas y 0 diferencias sin explicar ([evidencia](docs/reportes/fase3-conciliacion-aws.md)) |
 | 🧪 **Probado solo en local** | Que la conciliación detecte errores puestos a propósito, cuarentena con filas malas, y volver atrás el cambio de precios |
 | ⏳ **Falta** | Consultas SQL avanzadas, horario y alertas, infraestructura como código y tablero (ver [Fases](#fases)) |
 
